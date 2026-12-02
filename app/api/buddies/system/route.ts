@@ -1,8 +1,6 @@
 import { NextResponse } from "next/server";
 import { getSystemBuddy } from "@/lib/buddies";
 
-export const runtime = "nodejs";
-
 export async function GET() {
   try {
     const buddy = await getSystemBuddy();

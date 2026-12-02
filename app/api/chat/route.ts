@@ -10,8 +10,6 @@ import { embedQuery } from "@/lib/embed";
 import { clientIpFromRequest, takeToken } from "@/lib/rate-limit";
 import { searchChunks } from "@/lib/search";
 
-export const runtime = "nodejs";
-
 export async function POST(req: NextRequest) {
   try {
     const ip = clientIpFromRequest(req.headers);
