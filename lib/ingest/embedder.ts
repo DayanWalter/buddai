@@ -8,7 +8,13 @@ export class GeminiEmbedder implements Embedder {
   }
 }
 
-const DEFAULT_BATCH = 32;
+// Free-tier embed RPM is tight; keep batches small and pace between calls.
+const DEFAULT_BATCH = 16;
+const PACING_MS = 1500;
+
+function sleep(ms: number) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
 
 export async function embedChunks(
   drafts: ChunkDraft[],
@@ -17,6 +23,7 @@ export async function embedChunks(
 ): Promise<EmbeddedChunk[]> {
   const out: EmbeddedChunk[] = [];
   for (let i = 0; i < drafts.length; i += batchSize) {
+    if (i > 0) await sleep(PACING_MS);
     const batch = drafts.slice(i, i + batchSize);
     const vectors = await embedder.embed(batch.map((d) => d.content));
     if (vectors.length !== batch.length) {
@@ -27,6 +34,7 @@ export async function embedChunks(
     for (let j = 0; j < batch.length; j++) {
       out.push({ ...batch[j], embedding: vectors[j] });
     }
+    console.log(`embedded ${Math.min(i + batchSize, drafts.length)}/${drafts.length}`);
   }
   return out;
 }
