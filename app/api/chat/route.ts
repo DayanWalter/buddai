@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getSystemBuddyId } from "@/lib/buddies";
 import {
+  ChatUpstreamError,
   MAX_CHAT_MESSAGE_LENGTH,
   buildSystemInstruction,
   createBuddyInteraction,
@@ -96,6 +97,17 @@ export async function POST(req: NextRequest) {
     });
   } catch (e) {
     console.error("Chat API error:", e);
+    if (e instanceof ChatUpstreamError) {
+      return NextResponse.json(
+        { error: e.message },
+        {
+          status: e.status,
+          headers: e.retryAfterSec
+            ? { "Retry-After": String(e.retryAfterSec) }
+            : undefined,
+        },
+      );
+    }
     return NextResponse.json(
       { error: "Failed to generate response" },
       { status: 500 },

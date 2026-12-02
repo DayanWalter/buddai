@@ -4,7 +4,6 @@ import { FormEvent, useEffect, useRef, useState } from "react";
 
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/8bit/alert";
 import { Avatar, AvatarFallback } from "@/components/ui/8bit/avatar";
-import { Badge } from "@/components/ui/8bit/badge";
 import { Button } from "@/components/ui/8bit/button";
 import {
   Card,
@@ -14,10 +13,10 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/8bit/card";
-import { ScrollArea } from "@/components/ui/8bit/scroll-area";
 import { Separator } from "@/components/ui/8bit/separator";
 import { Skeleton } from "@/components/ui/8bit/skeleton";
 import { Textarea } from "@/components/ui/8bit/textarea";
+import { cn } from "@/lib/utils";
 
 type SystemBuddy = {
   id: string;
@@ -62,6 +61,7 @@ export function ChatPanel() {
   const [notice, setNotice] = useState<string | null>(null);
   const [sendError, setSendError] = useState<string | null>(null);
   const bottomRef = useRef<HTMLDivElement | null>(null);
+  const scrollRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -85,7 +85,7 @@ export function ChatPanel() {
   }, []);
 
   useEffect(() => {
-    bottomRef.current?.scrollIntoView({ behavior: "smooth" });
+    bottomRef.current?.scrollIntoView({ behavior: "smooth", block: "end" });
   }, [messages, busy]);
 
   async function onSubmit(e: FormEvent) {
@@ -124,10 +124,6 @@ export function ChatPanel() {
             ? data.notice
             : "Dein vorheriger Chat ist zu alt, wir fangen neu an.",
         );
-        setMessages((prev) => {
-          // Keep visible history but mark soft-restart; continue chatting
-          return prev;
-        });
       }
 
       setPreviousInteractionId(
@@ -173,14 +169,14 @@ export function ChatPanel() {
   const initials = (buddy.name || "B").slice(0, 1).toUpperCase();
 
   return (
-    <div className="mx-auto flex w-full max-w-3xl flex-1 flex-col gap-4 p-4 md:p-6">
-      <header className="flex items-center gap-3">
+    <div className="mx-auto flex h-full min-h-0 w-full max-w-3xl flex-1 flex-col gap-4 p-4 md:p-6">
+      <header className="flex shrink-0 items-center gap-3">
         <Avatar className="size-12" variant="pixel" font="retro">
           {buddy.icon ? null : (
             <AvatarFallback className="retro text-sm">{initials}</AvatarFallback>
           )}
         </Avatar>
-        <div>
+        <div className="min-w-0">
           <h1 className="retro text-lg tracking-wide">{buddy.name}</h1>
           <p className="text-muted-foreground text-sm">
             BuddAI — chat from video knowledge
@@ -189,23 +185,35 @@ export function ChatPanel() {
       </header>
 
       {notice ? (
-        <Alert>
+        <Alert className="shrink-0">
           <AlertTitle className="retro text-xs">Session</AlertTitle>
           <AlertDescription>{notice}</AlertDescription>
         </Alert>
       ) : null}
 
-      <Card className="flex min-h-0 flex-1 flex-col">
-        <CardHeader className="pb-2">
+      {/* overflow-visible overrides shadcn Card overflow-hidden that clipped bubbles/sources */}
+      <Card
+        font="normal"
+        className="flex min-h-0 flex-1 flex-col overflow-visible!"
+      >
+        <CardHeader className="shrink-0 pb-2" font="normal">
           <CardTitle className="retro text-sm">Chat</CardTitle>
           <CardDescription>
             Reload starts a fresh chat. Sources come from the seed transcript.
           </CardDescription>
         </CardHeader>
         <Separator />
-        <CardContent className="flex min-h-0 flex-1 flex-col p-0">
-          <ScrollArea className="h-[min(55vh,28rem)] px-4 py-3">
-            <div className="flex flex-col gap-4">
+        <CardContent
+          font="normal"
+          className="flex min-h-0 flex-1 flex-col overflow-hidden p-0!"
+        >
+          {/* Native scroll: Radix ScrollArea + Card overflow-hidden clipped long answers */}
+          <div
+            ref={scrollRef}
+            className="min-h-0 flex-1 overflow-x-auto overflow-y-auto px-4 py-3"
+            style={{ maxHeight: "min(55vh, 28rem)" }}
+          >
+            <div className="flex w-full min-w-0 flex-col gap-4">
               {messages.length === 0 ? (
                 <p className="text-muted-foreground text-sm">
                   Ask Buddy anything covered in the Hormozi seed video.
@@ -214,77 +222,91 @@ export function ChatPanel() {
               {messages.map((m) => (
                 <div
                   key={m.id}
-                  className={
-                    m.role === "user"
-                      ? "ml-8 flex flex-col gap-1"
-                      : "mr-4 flex flex-col gap-2"
-                  }
+                  className={cn(
+                    "flex w-full min-w-0 flex-col gap-2",
+                    m.role === "user" ? "items-end pl-8" : "items-stretch pr-2",
+                  )}
                 >
                   <div
-                    className={
+                    className={cn(
+                      "w-full min-w-0 max-w-full border-2 border-foreground px-3 py-2 text-sm",
                       m.role === "user"
-                        ? "bg-primary text-primary-foreground border-foreground border-2 px-3 py-2 text-sm"
-                        : "bg-card border-foreground border-2 px-3 py-2 text-sm"
-                    }
+                        ? "bg-primary text-primary-foreground"
+                        : "bg-card",
+                    )}
                   >
                     <p className="retro mb-1 text-[10px] opacity-70">
                       {m.role === "user" ? "You" : buddy.name}
                     </p>
-                    <p className="whitespace-pre-wrap leading-relaxed">
+                    <p className="break-words whitespace-pre-wrap [overflow-wrap:anywhere] leading-relaxed">
                       {m.content}
                     </p>
                   </div>
-                  {m.role === "assistant" && m.sources && m.sources.length > 0 ? (
-                    <div className="flex flex-col gap-2">
+                  {m.role === "assistant" &&
+                  m.sources &&
+                  m.sources.length > 0 ? (
+                    <div className="flex w-full min-w-0 flex-col gap-2">
                       <p className="retro text-muted-foreground text-[10px]">
                         Sources
                       </p>
-                      <div className="flex flex-wrap gap-2">
+                      <ul className="flex w-full min-w-0 list-none flex-col gap-2 p-0">
                         {m.sources.map((s, i) => (
-                          <Badge
+                          <li
                             key={`${m.id}-src-${i}`}
-                            variant="secondary"
-                            className="max-w-full whitespace-normal text-left"
+                            className="border-foreground bg-secondary text-secondary-foreground w-full min-w-0 border-2 px-3 py-2"
                           >
-                            <span className="retro text-[9px]">
-                              {s.title ?? s.source} · {formatTimestamp(s.startMs)}
-                            </span>
-                            <span className="mt-1 block text-[11px] font-normal opacity-80">
+                            <p className="retro break-words text-[9px] leading-relaxed [overflow-wrap:anywhere]">
+                              {s.title ?? s.source} ·{" "}
+                              {formatTimestamp(s.startMs)}
+                              {s.endMs != null
+                                ? `–${formatTimestamp(s.endMs)}`
+                                : ""}
+                            </p>
+                            <p className="mt-1 break-words text-[11px] leading-relaxed opacity-80 [overflow-wrap:anywhere] whitespace-pre-wrap">
                               {s.excerpt}
-                            </span>
-                          </Badge>
+                            </p>
+                            <p className="text-muted-foreground mt-1 break-all font-mono text-[10px]">
+                              {s.source}
+                            </p>
+                          </li>
                         ))}
-                      </div>
+                      </ul>
                     </div>
                   ) : null}
                 </div>
               ))}
               {busy ? (
-                <div className="mr-4 flex flex-col gap-2">
+                <div className="flex w-full flex-col gap-2">
                   <Skeleton className="h-16 w-3/4" />
                   <Skeleton className="h-8 w-1/2" />
                 </div>
               ) : null}
               <div ref={bottomRef} />
             </div>
-          </ScrollArea>
+          </div>
         </CardContent>
         <Separator />
-        <CardFooter className="flex flex-col gap-2 p-4">
+        <CardFooter
+          font="normal"
+          className="flex shrink-0 flex-col gap-2 p-4"
+        >
           {sendError ? (
             <Alert variant="destructive" className="w-full">
               <AlertTitle className="retro text-xs">Error</AlertTitle>
               <AlertDescription>{sendError}</AlertDescription>
             </Alert>
           ) : null}
-          <form onSubmit={onSubmit} className="flex w-full flex-col gap-2 sm:flex-row">
+          <form
+            onSubmit={onSubmit}
+            className="flex w-full min-w-0 flex-col gap-2 sm:flex-row"
+          >
             <Textarea
               value={input}
               onChange={(e) => setInput(e.target.value)}
               placeholder="Message Buddy…"
               disabled={busy}
               rows={3}
-              className="min-h-[5rem] flex-1 resize-none"
+              className="min-h-[5rem] min-w-0 flex-1 resize-y"
               onKeyDown={(e) => {
                 if (e.key === "Enter" && !e.shiftKey) {
                   e.preventDefault();
@@ -292,7 +314,11 @@ export function ChatPanel() {
                 }
               }}
             />
-            <Button type="submit" disabled={busy || !input.trim()} className="sm:self-end">
+            <Button
+              type="submit"
+              disabled={busy || !input.trim()}
+              className="sm:self-end"
+            >
               Send
             </Button>
           </form>
