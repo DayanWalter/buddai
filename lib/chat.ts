@@ -20,8 +20,9 @@ export function buildSystemInstruction(hits: ChunkHit[]): string {
 
   return [
     "You are a buddy in an ongoing conversation.",
-    "Answer using the transcript CONTEXT below and prior turns for continuity.",
-    "If CONTEXT is not enough for a factual claim, say you don't know — do not invent.",
+    "Answer using ONLY the transcript CONTEXT below (and prior turns for continuity).",
+    "If CONTEXT is not enough for a factual claim, say you don't know.",
+    "Do not invent facts. Do not use general world knowledge outside CONTEXT.",
     "Keep answers short. Paraphrase; do not dump raw captions.",
     "",
     "CONTEXT:",
