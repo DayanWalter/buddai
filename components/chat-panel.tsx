@@ -112,6 +112,10 @@ export function ChatPanel() {
     const message = input.trim();
     if (!message) return;
 
+    const priorUserMessage = [...messages]
+      .reverse()
+      .find((m) => m.role === "user")?.content;
+
     setSendError(null);
     setNotice(null);
     setInput("");
@@ -129,6 +133,7 @@ export function ChatPanel() {
           message,
           buddyId: buddy.id,
           previousInteractionId,
+          ...(priorUserMessage ? { priorUserMessage } : {}),
         }),
       });
       const data = await res.json();

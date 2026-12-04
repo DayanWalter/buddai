@@ -67,6 +67,10 @@ export async function POST(req: NextRequest) {
 
     const body = await req.json();
     const message = String(body.message ?? "").trim();
+    const priorUserMessage =
+      typeof body.priorUserMessage === "string" && body.priorUserMessage.trim()
+        ? body.priorUserMessage.trim()
+        : undefined;
     const previousInteractionId =
       typeof body.previousInteractionId === "string" &&
       body.previousInteractionId.trim()
@@ -82,13 +86,22 @@ export async function POST(req: NextRequest) {
         { status: 400 },
       );
     }
+    if (
+      priorUserMessage != null &&
+      priorUserMessage.length > MAX_CHAT_MESSAGE_LENGTH
+    ) {
+      return NextResponse.json(
+        { error: `priorUserMessage too long (max ${MAX_CHAT_MESSAGE_LENGTH})` },
+        { status: 400 },
+      );
+    }
 
     const buddyId =
       typeof body.buddyId === "string" && body.buddyId.trim()
         ? body.buddyId.trim()
         : await getSystemBuddyId();
 
-    // Flow step 2 — ALWAYS persist user input before embed/search/Gemini
+    // Flow step 2 — ALWAYS persist latest user input only (analytics)
     const logged = await sql`
       INSERT INTO chat_user_inputs (buddy_id, message, previous_interaction_id)
       VALUES (${buddyId}::uuid, ${message}, ${previousInteractionId ?? null})
@@ -96,8 +109,11 @@ export async function POST(req: NextRequest) {
     `;
     const chatUserInputId = logged[0]?.id;
 
-    // Flow step 3 — retrieve from current question only (top-k = 5, then distance band)
-    const queryEmbedding = await embedQuery(message);
+    // Flow step 3 — retrieve; prepend prior user turn for follow-up embed only
+    const embedText = priorUserMessage
+      ? `${priorUserMessage}\n${message}`
+      : message;
+    const queryEmbedding = await embedQuery(embedText);
     const hits = await searchChunks({
       buddyId,
       queryEmbedding,
