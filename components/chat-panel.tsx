@@ -73,6 +73,35 @@ const STARTER_PROMPTS = [
   "Was meint er mit Software als Business?",
 ] as const;
 
+/** Parse one or more SSE frames from a buffer; returns leftover incomplete bytes. */
+function consumeSseBuffer(
+  buffer: string,
+  onEvent: (event: string, data: unknown) => void,
+): string {
+  const parts = buffer.split("\n\n");
+  const rest = parts.pop() ?? "";
+  for (const part of parts) {
+    if (!part.trim()) continue;
+    let eventName = "message";
+    const dataLines: string[] = [];
+    for (const line of part.split("\n")) {
+      if (line.startsWith("event:")) {
+        eventName = line.slice(6).trim();
+      } else if (line.startsWith("data:")) {
+        dataLines.push(line.slice(5).trim());
+      }
+    }
+    if (dataLines.length === 0) continue;
+    const raw = dataLines.join("\n");
+    try {
+      onEvent(eventName, JSON.parse(raw) as unknown);
+    } catch {
+      onEvent(eventName, raw);
+    }
+  }
+  return rest;
+}
+
 export function ChatPanel() {
   const [buddy, setBuddy] = useState<SystemBuddy | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -121,12 +150,15 @@ export function ChatPanel() {
       .reverse()
       .find((m) => m.role === "user")?.content;
 
+    const assistantId = crypto.randomUUID();
+
     setSendError(null);
     setNotice(null);
     setInput("");
     setMessages((prev) => [
       ...prev,
       { id: crypto.randomUUID(), role: "user", content: message },
+      { id: assistantId, role: "assistant", content: "", sources: [] },
     ]);
     setBusy(true);
 
@@ -141,32 +173,93 @@ export function ChatPanel() {
           ...(priorUserMessage ? { priorUserMessage } : {}),
         }),
       });
-      const data = await res.json();
-      if (!res.ok) {
-        throw new Error(data.error ?? `Chat failed (${res.status})`);
+
+      const contentType = res.headers.get("content-type") ?? "";
+      if (!res.ok || !contentType.includes("text/event-stream")) {
+        let errMsg = `Chat failed (${res.status})`;
+        try {
+          const data = (await res.json()) as { error?: string };
+          if (data.error) errMsg = data.error;
+        } catch {
+          /* ignore */
+        }
+        throw new Error(errMsg);
       }
 
-      if (data.restarted) {
-        setNotice(
-          typeof data.notice === "string"
-            ? data.notice
-            : "Dein vorheriger Chat ist zu alt, wir fangen neu an.",
-        );
-      }
+      if (!res.body) throw new Error("Chat stream unavailable");
 
-      setPreviousInteractionId(
-        typeof data.interactionId === "string" ? data.interactionId : undefined,
-      );
-      setMessages((prev) => [
-        ...prev,
-        {
-          id: crypto.randomUUID(),
-          role: "assistant",
-          content: String(data.answer ?? ""),
-          sources: Array.isArray(data.sources) ? data.sources : [],
-        },
-      ]);
+      const reader = res.body.getReader();
+      const decoder = new TextDecoder();
+      let buffer = "";
+      let streamError: string | null = null;
+      let gotDone = false;
+
+      const handleEvent = (event: string, data: unknown) => {
+        const payload =
+          data && typeof data === "object"
+            ? (data as Record<string, unknown>)
+            : {};
+
+        if (event === "sources" && Array.isArray(payload.sources)) {
+          setMessages((prev) =>
+            prev.map((m) =>
+              m.id === assistantId
+                ? { ...m, sources: payload.sources as ChatSource[] }
+                : m,
+            ),
+          );
+          return;
+        }
+
+        if (event === "delta" && typeof payload.text === "string") {
+          setMessages((prev) =>
+            prev.map((m) =>
+              m.id === assistantId
+                ? { ...m, content: m.content + payload.text }
+                : m,
+            ),
+          );
+          return;
+        }
+
+        if (event === "done") {
+          gotDone = true;
+          if (payload.restarted) {
+            setNotice(
+              typeof payload.notice === "string"
+                ? payload.notice
+                : "Dein vorheriger Chat ist zu alt, wir fangen neu an.",
+            );
+          }
+          setPreviousInteractionId(
+            typeof payload.interactionId === "string"
+              ? payload.interactionId
+              : undefined,
+          );
+          return;
+        }
+
+        if (event === "error") {
+          streamError =
+            typeof payload.error === "string"
+              ? payload.error
+              : "Chat stream failed";
+        }
+      };
+
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        buffer += decoder.decode(value, { stream: true });
+        buffer = consumeSseBuffer(buffer, handleEvent);
+      }
+      buffer += decoder.decode();
+      consumeSseBuffer(buffer, handleEvent);
+
+      if (streamError) throw new Error(streamError);
+      if (!gotDone) throw new Error("Chat stream ended unexpectedly");
     } catch (err) {
+      setMessages((prev) => prev.filter((m) => m.id !== assistantId));
       setSendError(err instanceof Error ? err.message : "Chat failed");
     } finally {
       setBusy(false);
@@ -285,7 +378,8 @@ export function ChatPanel() {
                       {m.role === "user" ? "You" : buddy.name}
                     </p>
                     <p className="break-words whitespace-pre-wrap [overflow-wrap:anywhere] leading-relaxed">
-                      {m.content}
+                      {m.content ||
+                        (m.role === "assistant" && busy ? "…" : m.content)}
                     </p>
                   </div>
                   {m.role === "assistant" &&
@@ -313,12 +407,6 @@ export function ChatPanel() {
                   ) : null}
                 </div>
               ))}
-              {busy ? (
-                <div className="flex w-full flex-col gap-2">
-                  <Skeleton className="h-16 w-3/4" />
-                  <Skeleton className="h-8 w-1/2" />
-                </div>
-              ) : null}
               <div ref={bottomRef} />
             </div>
           </div>

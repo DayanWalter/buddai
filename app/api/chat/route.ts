@@ -6,7 +6,7 @@ import {
   ChatUpstreamError,
   MAX_CHAT_MESSAGE_LENGTH,
   buildSystemInstruction,
-  createBuddyInteraction,
+  streamBuddyInteraction,
 } from "@/lib/chat";
 import { sql } from "@/lib/db";
 import { embedQuery } from "@/lib/embed";
@@ -49,6 +49,10 @@ function logGeminiPayload(opts: {
   console.log("\n========== GEMINI CHAT PAYLOAD (no secrets) ==========");
   console.log(JSON.stringify(payload, null, 2));
   console.log("========== END GEMINI CHAT PAYLOAD ==========\n");
+}
+
+function sseEvent(event: string, data: unknown): string {
+  return `event: ${event}\ndata: ${JSON.stringify(data)}\n\n`;
 }
 
 export async function POST(req: NextRequest) {
@@ -131,35 +135,66 @@ export async function POST(req: NextRequest) {
       buddyId,
     });
 
-    const { answer, interactionId, restarted } = await createBuddyInteraction({
-      message,
-      systemInstruction,
-      previousInteractionId,
+    const sources = hits.map((h) => ({
+      source: h.source_video_id,
+      title: h.source_title,
+      startMs: h.start_ms,
+      endMs: h.end_ms,
+      excerpt: h.content.slice(0, 180),
+      distance: h.distance,
+    }));
+
+    const encoder = new TextEncoder();
+    const stream = new ReadableStream<Uint8Array>({
+      async start(controller) {
+        const send = (event: string, data: unknown) => {
+          controller.enqueue(encoder.encode(sseEvent(event, data)));
+        };
+
+        try {
+          send("sources", { sources });
+
+          const { interactionId, restarted } = await streamBuddyInteraction({
+            message,
+            systemInstruction,
+            previousInteractionId,
+            onDelta: (text) => send("delta", { text }),
+          });
+
+          if (chatUserInputId != null) {
+            await sql`
+              UPDATE chat_user_inputs
+              SET interaction_id = ${interactionId}
+              WHERE id = ${chatUserInputId}
+            `;
+          }
+
+          send("done", {
+            interactionId,
+            restarted,
+            notice: restarted
+              ? "Dein vorheriger Chat ist zu alt, wir fangen neu an."
+              : undefined,
+          });
+        } catch (e) {
+          console.error("Chat SSE stream error:", e);
+          const msg =
+            e instanceof ChatUpstreamError
+              ? e.message
+              : "Failed to generate response";
+          send("error", { error: msg });
+        } finally {
+          controller.close();
+        }
+      },
     });
 
-    if (chatUserInputId != null) {
-      await sql`
-        UPDATE chat_user_inputs
-        SET interaction_id = ${interactionId}
-        WHERE id = ${chatUserInputId}
-      `;
-    }
-
-    return NextResponse.json({
-      answer,
-      interactionId,
-      restarted,
-      notice: restarted
-        ? "Dein vorheriger Chat ist zu alt, wir fangen neu an."
-        : undefined,
-      sources: hits.map((h) => ({
-        source: h.source_video_id,
-        title: h.source_title,
-        startMs: h.start_ms,
-        endMs: h.end_ms,
-        excerpt: h.content.slice(0, 180),
-        distance: h.distance,
-      })),
+    return new Response(stream, {
+      headers: {
+        "Content-Type": "text/event-stream; charset=utf-8",
+        "Cache-Control": "no-cache, no-transform",
+        Connection: "keep-alive",
+      },
     });
   } catch (e) {
     console.error("Chat API error:", e);

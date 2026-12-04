@@ -106,28 +106,6 @@ function isExpiredInteractionError(err: unknown): boolean {
   );
 }
 
-function extractText(interaction: {
-  output_text?: string;
-  outputs?: Array<{
-    text?: string;
-    content?: Array<{ text?: string; type?: string }>;
-  }>;
-}): string {
-  if (interaction.output_text?.trim()) return interaction.output_text.trim();
-  const outputs = interaction.outputs;
-  if (!Array.isArray(outputs)) return "";
-  const parts: string[] = [];
-  for (const o of outputs) {
-    if (typeof o.text === "string") parts.push(o.text);
-    if (Array.isArray(o.content)) {
-      for (const c of o.content) {
-        if (typeof c.text === "string") parts.push(c.text);
-      }
-    }
-  }
-  return parts.join("\n").trim();
-}
-
 export type InteractionResult = {
   answer: string;
   interactionId: string;
@@ -147,14 +125,10 @@ export class ChatUpstreamError extends Error {
   }
 }
 
-async function createWithRetry(
-  create: (previous?: string) => Promise<{
-    answer: string;
-    interactionId: string;
-  }>,
-  previous: string | undefined,
+async function withTransientRetry<T>(
+  run: () => Promise<T>,
   label: string,
-): Promise<{ answer: string; interactionId: string }> {
+): Promise<T> {
   // Keep short — prefer next model over long waits on 503.
   const maxAttempts = 2;
   let delayMs = 2000;
@@ -162,13 +136,13 @@ async function createWithRetry(
 
   for (let attempt = 1; attempt <= maxAttempts; attempt++) {
     try {
-      return await create(previous);
+      return await run();
     } catch (err) {
       lastErr = err;
       if (!isTransientGeminiError(err) || attempt === maxAttempts) break;
       const wait = Math.min(retryAfterMs(err, delayMs), 15_000);
       console.warn(
-        `createBuddyInteraction[${label}]: transient error (attempt ${attempt}/${maxAttempts}), retry in ${wait}ms`,
+        `streamBuddyInteraction[${label}]: transient error (attempt ${attempt}/${maxAttempts}), retry in ${wait}ms`,
       );
       await sleep(wait);
       delayMs = Math.min(delayMs * 2, 15_000);
@@ -184,31 +158,75 @@ async function createWithRetry(
   );
 }
 
-export async function createBuddyInteraction(opts: {
+function deltaText(event: {
+  event_type?: string;
+  delta?: { type?: string; text?: string };
+}): string | null {
+  if (event.event_type !== "step.delta") return null;
+  const d = event.delta;
+  if (d?.type === "text" && typeof d.text === "string" && d.text.length > 0) {
+    return d.text;
+  }
+  return null;
+}
+
+async function consumeInteractionStream(
+  stream: AsyncIterable<{
+    event_type?: string;
+    delta?: { type?: string; text?: string };
+    interaction?: { id?: string };
+    error?: { message?: string };
+  }>,
+  onDelta: (text: string) => void,
+): Promise<{ answer: string; interactionId: string }> {
+  let interactionId = "";
+  let answer = "";
+
+  for await (const event of stream) {
+    if (
+      event.event_type === "interaction.created" ||
+      event.event_type === "interaction.completed"
+    ) {
+      const id = event.interaction?.id;
+      if (typeof id === "string" && id) interactionId = id;
+      continue;
+    }
+
+    if (event.event_type === "error") {
+      throw new ChatUpstreamError(
+        event.error?.message || "Buddy stream failed.",
+        502,
+      );
+    }
+
+    const chunk = deltaText(event);
+    if (chunk) {
+      answer += chunk;
+      onDelta(chunk);
+    }
+  }
+
+  if (!interactionId) {
+    throw new ChatUpstreamError("Buddy stream ended without an interaction id.", 502);
+  }
+
+  return { answer, interactionId };
+}
+
+/**
+ * Stream a buddy reply via Interactions `stream: true`.
+ * Retries / model fallbacks happen before the stream is open; mid-stream errors throw.
+ */
+export async function streamBuddyInteraction(opts: {
   message: string;
   systemInstruction: string;
   previousInteractionId?: string;
+  onDelta: (text: string) => void;
 }): Promise<InteractionResult> {
   const ai = getClient();
   const models = [CHAT_MODEL, ...CHAT_MODEL_FALLBACKS];
 
-  const createFor =
-    (model: string) =>
-    async (previous?: string) => {
-      const interaction = await ai.interactions.create({
-        model,
-        input: opts.message,
-        system_instruction: opts.systemInstruction,
-        previous_interaction_id: previous,
-        store: true,
-      });
-      return {
-        answer: extractText(interaction),
-        interactionId: String(interaction.id),
-      };
-    };
-
-  const runChain = async (
+  const openAndConsume = async (
     previous: string | undefined,
   ): Promise<InteractionResult> => {
     let lastErr: unknown;
@@ -216,21 +234,28 @@ export async function createBuddyInteraction(opts: {
       try {
         if (model !== CHAT_MODEL) {
           console.warn(
-            `createBuddyInteraction: falling back to model ${model}`,
+            `streamBuddyInteraction: falling back to model ${model}`,
           );
         }
-        const result = await createWithRetry(
-          createFor(model),
-          previous,
+        const stream = await withTransientRetry(
+          () =>
+            ai.interactions.create({
+              model,
+              input: opts.message,
+              system_instruction: opts.systemInstruction,
+              previous_interaction_id: previous,
+              store: true,
+              stream: true,
+            }),
           model,
         );
+        const result = await consumeInteractionStream(stream, opts.onDelta);
         return { ...result, restarted: false, model };
       } catch (err) {
         lastErr = err;
         if (err instanceof ChatUpstreamError && isTransientGeminiError(err)) {
           continue;
         }
-        // Non-transient on this model — try next only for upstream busy errors
         if (isTransientGeminiError(err)) continue;
         throw err;
       }
@@ -242,15 +267,15 @@ export async function createBuddyInteraction(opts: {
   };
 
   if (!opts.previousInteractionId) {
-    return runChain(undefined);
+    return openAndConsume(undefined);
   }
 
   try {
-    return await runChain(opts.previousInteractionId);
+    return await openAndConsume(opts.previousInteractionId);
   } catch (err) {
     if (err instanceof ChatUpstreamError) throw err;
     if (!isExpiredInteractionError(err)) throw err;
-    const fresh = await runChain(undefined);
+    const fresh = await openAndConsume(undefined);
     return { ...fresh, restarted: true };
   }
 }
