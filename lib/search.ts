@@ -11,6 +11,19 @@ export type ChunkHit = {
   distance: number;
 };
 
+/** Hard-drop cosine distances above this (clearly irrelevant). */
+export const ABSOLUTE_MAX_DISTANCE = 0.5;
+/** Keep hits within bestDistance + slack (preserves top hit). */
+export const RELATIVE_DISTANCE_SLACK = 0.025;
+
+/** Filter weak retrieval hits: absolute max, then relative band around the best. */
+export function filterHitsByDistance(hits: ChunkHit[]): ChunkHit[] {
+  const withinAbs = hits.filter((h) => h.distance <= ABSOLUTE_MAX_DISTANCE);
+  if (withinAbs.length === 0) return [];
+  const best = Math.min(...withinAbs.map((h) => h.distance));
+  return withinAbs.filter((h) => h.distance <= best + RELATIVE_DISTANCE_SLACK);
+}
+
 export async function searchChunks(opts: {
   buddyId: string;
   queryEmbedding: number[];
@@ -37,5 +50,5 @@ export async function searchChunks(opts: {
     LIMIT ${limit}
   `;
 
-  return rows as ChunkHit[];
+  return filterHitsByDistance(rows as ChunkHit[]);
 }

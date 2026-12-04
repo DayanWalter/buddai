@@ -96,7 +96,7 @@ export async function POST(req: NextRequest) {
     `;
     const chatUserInputId = logged[0]?.id;
 
-    // Flow step 3 — retrieve from current question only (top-k = 5)
+    // Flow step 3 — retrieve from current question only (top-k = 5, then distance band)
     const queryEmbedding = await embedQuery(message);
     const hits = await searchChunks({
       buddyId,
