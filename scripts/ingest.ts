@@ -21,6 +21,39 @@ const SEED_VIDEOS = [
     id: "JE2_7elAcxM",
     title: "How to Sell Better than 99% Of People (4 HOUR ULTIMATE GUIDE)",
   },
+  {
+    id: "RdAKXJlMIZM",
+    title: "How to get SO rich you question the meaning of making money",
+  },
+  {
+    id: "YFA8AS5Cu2w",
+    title: "watch this if you're tired of being broke",
+  },
+  {
+    id: "KYqEK_T_5M4",
+    title: "Get RICH in the A.I. Revolution (2023)",
+  },
+  {
+    id: "pwZJcLZc3_Y",
+    title: "How To Make More Money Than You Deserve (My 2027 Framework)",
+  },
+  {
+    id: "xRxVpjeHmeA",
+    title: "Can I Save This Failing Theme Park in 90 Days?",
+  },
+  {
+    id: "rRI0iH-cpjg",
+    title: "It's Boring, But It Will Make You Rich",
+  },
+  {
+    id: "oVPXgRs0IdI",
+    title:
+      "The Most Valuable Sales Training You'll Ever Watch - $100M Sales Team",
+  },
+  {
+    id: "oUmxbNB6BH0",
+    title: "Unfortunately, Business Really Is This Simple",
+  },
 ] as const;
 
 async function main() {
