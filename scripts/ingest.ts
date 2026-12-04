@@ -38,10 +38,6 @@ const SEED_VIDEOS = [
     title: "How To Make More Money Than You Deserve (My 2027 Framework)",
   },
   {
-    id: "xRxVpjeHmeA",
-    title: "Can I Save This Failing Theme Park in 90 Days?",
-  },
-  {
     id: "rRI0iH-cpjg",
     title: "It's Boring, But It Will Make You Rich",
   },
