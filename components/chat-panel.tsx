@@ -67,6 +67,12 @@ function sourceLabel(s: ChatSource): string {
   return `${s.title ?? s.source} · ${range} · ${s.source}`;
 }
 
+const STARTER_PROMPTS = [
+  "Was sagt Alex über Pricing?",
+  "How does he think about sales reps?",
+  "Was meint er mit Software als Business?",
+] as const;
+
 export function ChatPanel() {
   const [buddy, setBuddy] = useState<SystemBuddy | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -106,10 +112,9 @@ export function ChatPanel() {
     bottomRef.current?.scrollIntoView({ behavior: "smooth", block: "end" });
   }, [messages, busy]);
 
-  async function onSubmit(e: FormEvent) {
-    e.preventDefault();
+  async function sendMessage(raw: string) {
     if (!buddy || busy) return;
-    const message = input.trim();
+    const message = raw.trim();
     if (!message) return;
 
     const priorUserMessage = [...messages]
@@ -168,6 +173,11 @@ export function ChatPanel() {
     }
   }
 
+  async function onSubmit(e: FormEvent) {
+    e.preventDefault();
+    await sendMessage(input);
+  }
+
   if (loadError) {
     return (
       <div className="mx-auto flex w-full max-w-3xl flex-1 items-center p-4">
@@ -218,9 +228,7 @@ export function ChatPanel() {
       <Card className="flex min-h-0 flex-1 flex-col overflow-visible!">
         <CardHeader className="shrink-0 pb-2">
           <CardTitle>Chat</CardTitle>
-          <CardDescription>
-            Reload starts a fresh chat. Sources come from the seed transcript.
-          </CardDescription>
+          <CardDescription>Frag nach, was in den Videos steckt.</CardDescription>
         </CardHeader>
         <Separator />
         <CardContent className="flex min-h-0 flex-1 flex-col overflow-hidden p-0!">
@@ -231,9 +239,31 @@ export function ChatPanel() {
           >
             <div className="flex w-full min-w-0 flex-col gap-4">
               {messages.length === 0 ? (
-                <p className="text-muted-foreground text-sm">
-                  Ask Buddy anything covered in the Hormozi seed video.
-                </p>
+                <div className="flex flex-col gap-3">
+                  <div className="bg-card w-full min-w-0 max-w-full rounded-lg border px-3 py-2 text-sm">
+                    <p className="mb-1 text-xs font-medium opacity-70">
+                      {buddy.name}
+                    </p>
+                    <p className="break-words whitespace-pre-wrap [overflow-wrap:anywhere] leading-relaxed">
+                      Hey — frag mich zu dem, was ich aus den Videos weiß.
+                    </p>
+                  </div>
+                  <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap">
+                    {STARTER_PROMPTS.map((prompt) => (
+                      <Button
+                        key={prompt}
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        disabled={busy}
+                        className="h-auto justify-start whitespace-normal text-left"
+                        onClick={() => void sendMessage(prompt)}
+                      >
+                        {prompt}
+                      </Button>
+                    ))}
+                  </div>
+                </div>
               ) : null}
               {messages.map((m) => (
                 <div
@@ -261,16 +291,13 @@ export function ChatPanel() {
                   {m.role === "assistant" &&
                   m.sources &&
                   m.sources.length > 0 ? (
-                    <div className="border-border bg-secondary text-secondary-foreground w-full min-w-0 rounded-lg border px-3 py-2">
-                      <p className="text-muted-foreground mb-1.5 text-xs font-medium">
-                        Sources
-                      </p>
-                      <ul className="flex w-full min-w-0 list-none flex-col gap-1 p-0">
+                    <details className="border-border bg-secondary text-secondary-foreground w-full min-w-0 rounded-lg border px-3 py-2">
+                      <summary className="text-muted-foreground cursor-pointer text-xs font-medium select-none">
+                        Quellen anzeigen ({m.sources.length})
+                      </summary>
+                      <ul className="mt-1.5 flex w-full min-w-0 list-none flex-col gap-1 p-0">
                         {m.sources.map((s, i) => (
-                          <li
-                            key={`${m.id}-src-${i}`}
-                            className="min-w-0"
-                          >
+                          <li key={`${m.id}-src-${i}`} className="min-w-0">
                             <a
                               href={youtubeTimestampUrl(s.source, s.startMs)}
                               target="_blank"
@@ -282,7 +309,7 @@ export function ChatPanel() {
                           </li>
                         ))}
                       </ul>
-                    </div>
+                    </details>
                   ) : null}
                 </div>
               ))}
