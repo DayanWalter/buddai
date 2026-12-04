@@ -44,20 +44,20 @@ export function isShortFollowUp(message: string): boolean {
   return words.length <= 3 && m.length <= 24;
 }
 
-/** Build embed text from recent chat turns (assistant → user → current). */
+/**
+ * Embed text for vector search.
+ * Full questions: current message only (prior turns pollute topic switches).
+ * Short anaphoric replies without reusable chunks: light prior-user context only.
+ */
 export function buildRetrievalEmbedText(opts: {
   message: string;
   priorUserMessage?: string;
-  priorAssistantMessage?: string;
+  enrichWithPriorUser?: boolean;
 }): string {
-  return [
-    opts.priorAssistantMessage,
-    opts.priorUserMessage,
-    opts.message,
-  ]
-    .map((p) => p?.trim())
-    .filter((p): p is string => Boolean(p))
-    .join("\n");
+  if (opts.enrichWithPriorUser && opts.priorUserMessage?.trim()) {
+    return `${opts.priorUserMessage.trim()}\n${opts.message.trim()}`;
+  }
+  return opts.message.trim();
 }
 
 /** Filter weak retrieval hits: absolute max, then relative band around the best. */

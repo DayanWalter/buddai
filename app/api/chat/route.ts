@@ -86,11 +86,6 @@ export async function POST(req: NextRequest) {
       typeof body.priorUserMessage === "string" && body.priorUserMessage.trim()
         ? body.priorUserMessage.trim()
         : undefined;
-    const priorAssistantMessage =
-      typeof body.priorAssistantMessage === "string" &&
-      body.priorAssistantMessage.trim()
-        ? body.priorAssistantMessage.trim()
-        : undefined;
     const priorChunkIds = Array.isArray(body.priorChunkIds)
       ? body.priorChunkIds
           .map((id: unknown) => Number(id))
@@ -121,18 +116,6 @@ export async function POST(req: NextRequest) {
         { status: 400 },
       );
     }
-    if (
-      priorAssistantMessage != null &&
-      priorAssistantMessage.length > MAX_CHAT_MESSAGE_LENGTH
-    ) {
-      return NextResponse.json(
-        {
-          error: `priorAssistantMessage too long (max ${MAX_CHAT_MESSAGE_LENGTH})`,
-        },
-        { status: 400 },
-      );
-    }
-
     const buddyId =
       typeof body.buddyId === "string" && body.buddyId.trim()
         ? body.buddyId.trim()
@@ -146,12 +129,13 @@ export async function POST(req: NextRequest) {
     `;
     const chatUserInputId = logged[0]?.id;
 
-    // Flow step 3 — short follow-ups reuse prior chunks; else search with chat context
+    // Flow step 3 — short follow-ups reuse prior chunks; else search current question only
     let hits: ChunkHit[] = [];
     let retrievalMode: "reuse" | "search" = "search";
     let embedText: string | undefined;
+    const shortFollowUp = isShortFollowUp(message);
 
-    if (isShortFollowUp(message) && priorChunkIds.length > 0) {
+    if (shortFollowUp && priorChunkIds.length > 0) {
       hits = await getChunksByIds({ buddyId, chunkIds: priorChunkIds });
       if (hits.length > 0) {
         retrievalMode = "reuse";
@@ -159,10 +143,11 @@ export async function POST(req: NextRequest) {
     }
 
     if (retrievalMode === "search") {
+      // Do not prepend prior assistant answers — they hijack retrieval on topic changes.
       embedText = buildRetrievalEmbedText({
         message,
         priorUserMessage,
-        priorAssistantMessage,
+        enrichWithPriorUser: shortFollowUp,
       });
       const queryEmbedding = await embedQuery(embedText);
       hits = await searchChunks({
