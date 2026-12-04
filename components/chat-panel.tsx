@@ -49,6 +49,24 @@ function formatTimestamp(ms: number | null | undefined): string {
   return `${m}:${String(s).padStart(2, "0")}`;
 }
 
+function youtubeTimestampUrl(
+  videoId: string,
+  startMs: number | null | undefined,
+): string {
+  const base = `https://www.youtube.com/watch?v=${encodeURIComponent(videoId)}`;
+  if (startMs == null || Number.isNaN(startMs)) return base;
+  const t = Math.max(0, Math.floor(startMs / 1000));
+  return `${base}&t=${t}s`;
+}
+
+function sourceLabel(s: ChatSource): string {
+  const range =
+    s.endMs != null
+      ? `${formatTimestamp(s.startMs)}–${formatTimestamp(s.endMs)}`
+      : formatTimestamp(s.startMs);
+  return `${s.title ?? s.source} · ${range} · ${s.source}`;
+}
+
 export function ChatPanel() {
   const [buddy, setBuddy] = useState<SystemBuddy | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -238,29 +256,24 @@ export function ChatPanel() {
                   {m.role === "assistant" &&
                   m.sources &&
                   m.sources.length > 0 ? (
-                    <div className="flex w-full min-w-0 flex-col gap-2">
-                      <p className="text-muted-foreground text-xs font-medium">
+                    <div className="border-border bg-secondary text-secondary-foreground w-full min-w-0 rounded-lg border px-3 py-2">
+                      <p className="text-muted-foreground mb-1.5 text-xs font-medium">
                         Sources
                       </p>
-                      <ul className="flex w-full min-w-0 list-none flex-col gap-2 p-0">
+                      <ul className="flex w-full min-w-0 list-none flex-col gap-1 p-0">
                         {m.sources.map((s, i) => (
                           <li
                             key={`${m.id}-src-${i}`}
-                            className="border-border bg-secondary text-secondary-foreground w-full min-w-0 rounded-lg border px-3 py-2"
+                            className="min-w-0"
                           >
-                            <p className="break-words text-xs font-medium leading-relaxed [overflow-wrap:anywhere]">
-                              {s.title ?? s.source} ·{" "}
-                              {formatTimestamp(s.startMs)}
-                              {s.endMs != null
-                                ? `–${formatTimestamp(s.endMs)}`
-                                : ""}
-                            </p>
-                            <p className="mt-1 break-words text-sm leading-relaxed opacity-80 [overflow-wrap:anywhere] whitespace-pre-wrap">
-                              {s.excerpt}
-                            </p>
-                            <p className="text-muted-foreground mt-1 break-all font-mono text-xs">
-                              {s.source}
-                            </p>
+                            <a
+                              href={youtubeTimestampUrl(s.source, s.startMs)}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="text-foreground break-words text-xs leading-relaxed underline-offset-2 hover:underline [overflow-wrap:anywhere]"
+                            >
+                              {sourceLabel(s)}
+                            </a>
                           </li>
                         ))}
                       </ul>
