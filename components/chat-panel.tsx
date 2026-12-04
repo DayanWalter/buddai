@@ -351,7 +351,6 @@ export function ChatPanel() {
           <div
             ref={scrollRef}
             className="min-h-0 flex-1 overflow-x-auto overflow-y-auto px-4 py-3"
-            style={{ maxHeight: "min(55vh, 28rem)" }}
           >
             <div className="flex w-full min-w-0 flex-col gap-4">
               {messages.length === 0 ? (
