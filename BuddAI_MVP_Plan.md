@@ -502,11 +502,13 @@ Goal: One fixed buddy, ask questions, answers with sources/timestamps. **Estimat
 
   **System buddy identity — locked / open:** Display name is **`Buddy`** (`kind: system`). **Icon asset still open** for later user customization — but MVP UI **must** show an **8bitcn Avatar placeholder** whenever `buddies.icon` is null/empty (see 1.5).
 
-  **Optional later seeds (not in MVP):** keep on the backlog only; add via Priority 2 UI or a later re-seed if desired:
-  1. *The Best Sales Training On The Internet*
-  2. *If I Wanted to Become a Millionaire In 2024, This is What I'd Do [FULL BLUEPRINT]*
-  3. *How to Sell Better than 99% Of People (4 HOUR ULTIMATE GUIDE)*
-  4. *“Why Do My Employees Leave?”*
+  **Optional later seeds — expanded (Dayan, post-MVP-ship):** System buddy corpus now includes the original seed **plus** the long-form backlog videos below (same `Buddy` / buddy-scoped retrieval). Shorts like *“Why Do My Employees Leave?”* stay out (too thin for RAG).
+  1. *The Best Sales Training On The Internet* — `NcD2t9qt-fM` ✅ ingested
+  2. *If I Wanted to Become a Millionaire In 2024…* — `VBoRLJimVzc` ✅ ingested
+  3. *How to Sell Better than 99% Of People (4 HOUR ULTIMATE GUIDE)* — `JE2_7elAcxM` ✅ ingested
+  4. *“Why Do My Employees Leave?”* — skipped (Short / not dense enough)
+
+  **Retrieval:** With the larger corpus, chat top-k raised from **3 → 5** (plan allowed raise when answers feel thin). Context per turn = top-k chunk excerpts only (not whole transcripts).
 
 - **1.4 Chat API:** Route Handler for a **multi-turn** buddy chat: answer + sources, with conversation continuity via Gemini. vs ai-advisor (`app/api/chat/route.ts`): advisor is **single-shot** (legacy `@google/generative-ai` + `generateContent`, whole transcript by keyword, no history). BuddAI: **embed the latest user message**, retrieve **top-k chunks** via pgvector, then call the **Interactions API** (`@google/genai`) so follow-ups stay coherent.
 
@@ -516,7 +518,7 @@ Goal: One fixed buddy, ask questions, answers with sources/timestamps. **Estimat
 
   **Decision (Interactions store + Neon analytics — locked):** Use Interactions **`store: true`** (default) so Google keeps server-side conversation state for **`previous_interaction_id`** chaining. **Interactions is only the dialogue pipe — not our data warehouse.** In parallel, **persist every user input in Neon** (own table / event log), independent of the Gemini request succeeding or failing — for later analysis and product improvement. Optionally also log assistant answers / `interactionId` / buddyId for joinability; minimum locked requirement is **all user inputs**.
 
-  **Decision (retrieval top-k — locked):** Vector search returns **`k = 3`** chunks (not 5). Unify Flow text and sketches on **`limit: 3`** / `opts.limit ?? 3`. Rationale: solid RAG starting default; if answers feel thin later, raise to 5.
+  **Decision (retrieval top-k — updated):** Started at **`k = 3`**; after multi-video Hormozi corpus expansion (Dayan), raised to **`k = 5`** (`opts.limit ?? 5`). Rationale: larger vector store → slightly wider context per turn without dumping full transcripts.
 
   **Decision (open-chat abuse limits — locked):** MVP chat is **public (no Auth)** — the endpoint must **not** be unlimited. Ship **before public launch**: (1) **rate limit per IP** (starting point e.g. **max 10 messages / minute**); (2) **max message length** (starting point e.g. **2000 characters**). Exact numbers may be tuned at implement time; the decision itself is fixed. Return clear `429` / `400` responses; do not call Gemini when over limit. Apply on `POST /api/chat` (and any other public write paths if added).
 

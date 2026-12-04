@@ -1,6 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getSystemBuddyId } from "@/lib/buddies";
 import {
+  CHAT_MODEL,
+  CHAT_MODEL_FALLBACKS,
   ChatUpstreamError,
   MAX_CHAT_MESSAGE_LENGTH,
   buildSystemInstruction,
@@ -9,7 +11,45 @@ import {
 import { sql } from "@/lib/db";
 import { embedQuery } from "@/lib/embed";
 import { clientIpFromRequest, takeToken } from "@/lib/rate-limit";
-import { searchChunks } from "@/lib/search";
+import { searchChunks, type ChunkHit } from "@/lib/search";
+
+/** Dev-visible Gemini request dump — never logs API keys / secrets. */
+function logGeminiPayload(opts: {
+  model: string;
+  message: string;
+  systemInstruction: string;
+  hits: ChunkHit[];
+  previousInteractionId?: string;
+  buddyId: string;
+}) {
+  const chunks = opts.hits.map((h, i) => ({
+    rank: i + 1,
+    source_video_id: h.source_video_id,
+    source_title: h.source_title,
+    start_ms: h.start_ms,
+    end_ms: h.end_ms,
+    chunk_index: h.chunk_index,
+    distance: h.distance,
+    content: h.content,
+  }));
+
+  const payload = {
+    // Mirrors interactions.create fields (minus secrets)
+    model: opts.model,
+    model_fallbacks: [...CHAT_MODEL_FALLBACKS],
+    store: true,
+    previous_interaction_id: opts.previousInteractionId ?? null,
+    input: opts.message,
+    system_instruction: opts.systemInstruction,
+    // RAG context that went into system_instruction
+    retrieved_chunks: chunks,
+    buddyId: opts.buddyId,
+  };
+
+  console.log("\n========== GEMINI CHAT PAYLOAD (no secrets) ==========");
+  console.log(JSON.stringify(payload, null, 2));
+  console.log("========== END GEMINI CHAT PAYLOAD ==========\n");
+}
 
 export async function POST(req: NextRequest) {
   try {
@@ -56,15 +96,25 @@ export async function POST(req: NextRequest) {
     `;
     const chatUserInputId = logged[0]?.id;
 
-    // Flow step 3 — retrieve from current question only (top-k = 3)
+    // Flow step 3 — retrieve from current question only (top-k = 5)
     const queryEmbedding = await embedQuery(message);
     const hits = await searchChunks({
       buddyId,
       queryEmbedding,
-      limit: 3,
+      limit: 5,
     });
 
     const systemInstruction = buildSystemInstruction(hits);
+
+    logGeminiPayload({
+      model: CHAT_MODEL,
+      message,
+      systemInstruction,
+      hits,
+      previousInteractionId,
+      buddyId,
+    });
+
     const { answer, interactionId, restarted } = await createBuddyInteraction({
       message,
       systemInstruction,

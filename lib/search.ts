@@ -16,7 +16,7 @@ export async function searchChunks(opts: {
   queryEmbedding: number[];
   limit?: number;
 }): Promise<ChunkHit[]> {
-  const limit = opts.limit ?? 3;
+  const limit = opts.limit ?? 5;
   const embedding = JSON.stringify(opts.queryEmbedding);
 
   const rows = await sql`

@@ -1,7 +1,9 @@
 import { GoogleGenAI } from "@google/genai";
 import type { ChunkHit } from "@/lib/search";
 
+/** Preferred plan model; fallbacks used on 503/high-demand. */
 export const CHAT_MODEL = "gemini-3.5-flash-lite";
+export const CHAT_MODEL_FALLBACKS = ["gemini-3.1-flash-lite"] as const;
 export const MAX_CHAT_MESSAGE_LENGTH = 2000;
 
 function getClient() {
@@ -71,7 +73,7 @@ function retryAfterMs(err: unknown, fallbackMs: number): number {
       : null;
   if (raw) {
     const sec = Number(raw);
-    if (Number.isFinite(sec) && sec > 0) return Math.min(sec * 1000, 60_000);
+    if (Number.isFinite(sec) && sec > 0) return Math.min(sec * 1000, 45_000);
   }
   return fallbackMs;
 }
@@ -128,6 +130,7 @@ export type InteractionResult = {
   answer: string;
   interactionId: string;
   restarted: boolean;
+  model: string;
 };
 
 export class ChatUpstreamError extends Error {
@@ -147,9 +150,11 @@ async function createWithRetry(
     answer: string;
     interactionId: string;
   }>,
-  previous?: string,
+  previous: string | undefined,
+  label: string,
 ): Promise<{ answer: string; interactionId: string }> {
-  const maxAttempts = 4;
+  // Keep short — prefer next model over long waits on 503.
+  const maxAttempts = 2;
   let delayMs = 2000;
   let lastErr: unknown;
 
@@ -159,19 +164,19 @@ async function createWithRetry(
     } catch (err) {
       lastErr = err;
       if (!isTransientGeminiError(err) || attempt === maxAttempts) break;
-      const wait = retryAfterMs(err, delayMs);
+      const wait = Math.min(retryAfterMs(err, delayMs), 15_000);
       console.warn(
-        `createBuddyInteraction: transient Gemini error (attempt ${attempt}/${maxAttempts}), retry in ${wait}ms`,
+        `createBuddyInteraction[${label}]: transient error (attempt ${attempt}/${maxAttempts}), retry in ${wait}ms`,
       );
       await sleep(wait);
-      delayMs = Math.min(Math.max(wait * 1.5, delayMs * 2), 45_000);
+      delayMs = Math.min(delayMs * 2, 15_000);
     }
   }
 
   const status = errorStatus(lastErr) ?? 503;
   const retryAfterSec = Math.ceil(retryAfterMs(lastErr, 30_000) / 1000);
   throw new ChatUpstreamError(
-    "Buddy is busy right now (Gemini high demand). Please try again in a moment.",
+    `Buddy is busy right now (${label} high demand). Please try again in a moment.`,
     status === 429 ? 429 : 503,
     retryAfterSec,
   );
@@ -183,34 +188,67 @@ export async function createBuddyInteraction(opts: {
   previousInteractionId?: string;
 }): Promise<InteractionResult> {
   const ai = getClient();
+  const models = [CHAT_MODEL, ...CHAT_MODEL_FALLBACKS];
 
-  const create = async (previous?: string) => {
-    const interaction = await ai.interactions.create({
-      model: CHAT_MODEL,
-      input: opts.message,
-      system_instruction: opts.systemInstruction,
-      previous_interaction_id: previous,
-      store: true,
-    });
-    return {
-      answer: extractText(interaction),
-      interactionId: String(interaction.id),
+  const createFor =
+    (model: string) =>
+    async (previous?: string) => {
+      const interaction = await ai.interactions.create({
+        model,
+        input: opts.message,
+        system_instruction: opts.systemInstruction,
+        previous_interaction_id: previous,
+        store: true,
+      });
+      return {
+        answer: extractText(interaction),
+        interactionId: String(interaction.id),
+      };
     };
+
+  const runChain = async (
+    previous: string | undefined,
+  ): Promise<InteractionResult> => {
+    let lastErr: unknown;
+    for (const model of models) {
+      try {
+        if (model !== CHAT_MODEL) {
+          console.warn(
+            `createBuddyInteraction: falling back to model ${model}`,
+          );
+        }
+        const result = await createWithRetry(
+          createFor(model),
+          previous,
+          model,
+        );
+        return { ...result, restarted: false, model };
+      } catch (err) {
+        lastErr = err;
+        if (err instanceof ChatUpstreamError && isTransientGeminiError(err)) {
+          continue;
+        }
+        // Non-transient on this model — try next only for upstream busy errors
+        if (isTransientGeminiError(err)) continue;
+        throw err;
+      }
+    }
+    if (lastErr instanceof ChatUpstreamError) throw lastErr;
+    throw lastErr instanceof Error
+      ? lastErr
+      : new ChatUpstreamError("Buddy is busy right now.", 503, 30);
   };
 
   if (!opts.previousInteractionId) {
-    const first = await createWithRetry(create, undefined);
-    return { ...first, restarted: false };
+    return runChain(undefined);
   }
 
   try {
-    const cont = await createWithRetry(create, opts.previousInteractionId);
-    return { ...cont, restarted: false };
+    return await runChain(opts.previousInteractionId);
   } catch (err) {
     if (err instanceof ChatUpstreamError) throw err;
     if (!isExpiredInteractionError(err)) throw err;
-    // Soft-restart: omit previous_interaction_id (plan 1.4)
-    const fresh = await createWithRetry(create, undefined);
+    const fresh = await runChain(undefined);
     return { ...fresh, restarted: true };
   }
 }

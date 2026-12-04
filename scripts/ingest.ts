@@ -2,11 +2,26 @@ import { config } from "dotenv";
 
 config({ path: ".env.local" });
 
-const SEED_VIDEO_ID = "KhFlD54nQrY";
-const SEED_TITLE =
-  "13 Years Of Brutally Honest Business Advice in 90 Mins";
-const SEED_URL = `https://www.youtube.com/watch?v=${SEED_VIDEO_ID}`;
-const TRANSCRIPT_PATH = `data/transcripts/${SEED_VIDEO_ID}.json`;
+/** System-buddy Hormozi corpus — primary seed + expanded Dayan backlog. */
+const SEED_VIDEOS = [
+  {
+    id: "KhFlD54nQrY",
+    title: "13 Years Of Brutally Honest Business Advice in 90 Mins",
+  },
+  {
+    id: "NcD2t9qt-fM",
+    title: "The Best SALES TRAINING On The Internet",
+  },
+  {
+    id: "VBoRLJimVzc",
+    title:
+      "If I Wanted to Become a Millionaire In 2024, This is What I'd Do [FULL BLUEPRINT]",
+  },
+  {
+    id: "JE2_7elAcxM",
+    title: "How to Sell Better than 99% Of People (4 HOUR ULTIMATE GUIDE)",
+  },
+] as const;
 
 async function main() {
   if (!process.env.DATABASE_URL) {
@@ -38,17 +53,40 @@ async function main() {
   const buddyId = await ensureSystemBuddy();
   console.log("system buddy:", buddyId);
 
-  const result = await ingestVideo({
-    buddyId,
-    source: SEED_VIDEO_ID,
-    url: SEED_URL,
-    title: SEED_TITLE,
-    transcriptPath: TRANSCRIPT_PATH,
-  });
+  const only = process.argv.slice(2).filter((a) => !a.startsWith("-"));
+  const videos = only.length
+    ? SEED_VIDEOS.filter((v) => only.includes(v.id))
+    : SEED_VIDEOS;
 
-  console.log(
-    `ingested ${result.videoId}: ${result.chunkCount} chunks (status ready)`,
-  );
+  if (videos.length === 0) {
+    throw new Error(
+      `No matching seed videos for args: ${only.join(", ") || "(none)"}`,
+    );
+  }
+
+  for (const video of videos) {
+    console.log(`\n--- ingest ${video.id}: ${video.title} ---`);
+    const result = await ingestVideo({
+      buddyId,
+      source: video.id,
+      url: `https://www.youtube.com/watch?v=${video.id}`,
+      title: video.title,
+      transcriptPath: `data/transcripts/${video.id}.json`,
+    });
+    console.log(
+      `ingested ${result.videoId}: ${result.chunkCount} chunks (status ready)`,
+    );
+  }
+
+  const summary = await sql`
+    SELECT v.video_id, v.title, v.status,
+           (SELECT count(*)::int FROM chunks c WHERE c.video_id = v.id) AS chunks
+    FROM videos v
+    WHERE v.buddy_id = ${buddyId}::uuid
+    ORDER BY v.created_at
+  `;
+  console.log("\nBuddy corpus:");
+  console.table(summary);
 }
 
 main().catch((err) => {
