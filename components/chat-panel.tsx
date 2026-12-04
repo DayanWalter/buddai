@@ -69,9 +69,9 @@ function sourceLabel(s: ChatSource): string {
 }
 
 const STARTER_PROMPTS = [
-  "Was sagt Alex über Pricing?",
+  "What does Alex say about pricing?",
   "How does he think about sales reps?",
-  "Was meint er mit Software als Business?",
+  "What does he mean by software as a business?",
 ] as const;
 
 /** Parse one or more SSE frames from a buffer; returns leftover incomplete bytes. */
@@ -236,7 +236,7 @@ export function ChatPanel() {
             setNotice(
               typeof payload.notice === "string"
                 ? payload.notice
-                : "Dein vorheriger Chat ist zu alt, wir fangen neu an.",
+                : "Your previous chat is too old — starting a new one.",
             );
           }
           setPreviousInteractionId(
@@ -329,7 +329,9 @@ export function ChatPanel() {
       <Card className="flex min-h-0 flex-1 flex-col overflow-visible!">
         <CardHeader className="shrink-0 pb-2">
           <CardTitle>Chat</CardTitle>
-          <CardDescription>Frag nach, was in den Videos steckt.</CardDescription>
+          <CardDescription>
+            Ask about what&apos;s in the videos.
+          </CardDescription>
         </CardHeader>
         <Separator />
         <CardContent className="flex min-h-0 flex-1 flex-col overflow-hidden p-0!">
@@ -346,7 +348,7 @@ export function ChatPanel() {
                       {buddy.name}
                     </p>
                     <p className="break-words whitespace-pre-wrap [overflow-wrap:anywhere] leading-relaxed">
-                      Hey — frag mich zu dem, was ich aus den Videos weiß.
+                      Hey — ask me about what I know from the videos.
                     </p>
                   </div>
                   <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap">
@@ -395,7 +397,7 @@ export function ChatPanel() {
                   m.sources.length > 0 ? (
                     <details className="border-border bg-secondary text-secondary-foreground w-full min-w-0 rounded-lg border px-3 py-2">
                       <summary className="text-muted-foreground cursor-pointer text-xs font-medium select-none">
-                        Quellen anzeigen ({m.sources.length})
+                        Show sources ({m.sources.length})
                       </summary>
                       <ul className="mt-1.5 flex w-full min-w-0 list-none flex-col gap-1 p-0">
                         {m.sources.map((s, i) => (

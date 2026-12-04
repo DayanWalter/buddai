@@ -209,7 +209,7 @@ export async function POST(req: NextRequest) {
             interactionId,
             restarted,
             notice: restarted
-              ? "Dein vorheriger Chat ist zu alt, wir fangen neu an."
+              ? "Your previous chat is too old — starting a new one."
               : undefined,
           });
         } catch (e) {
