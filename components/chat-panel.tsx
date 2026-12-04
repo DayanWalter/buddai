@@ -74,6 +74,19 @@ const STARTER_PROMPTS = [
   "What does he mean by software as a business?",
 ] as const;
 
+function TypingDots() {
+  return (
+    <span
+      className="inline-flex h-4 items-center gap-1"
+      aria-label="Buddy is typing"
+    >
+      <span className="bg-muted-foreground size-1.5 animate-bounce rounded-full [animation-delay:-0.3s]" />
+      <span className="bg-muted-foreground size-1.5 animate-bounce rounded-full [animation-delay:-0.15s]" />
+      <span className="bg-muted-foreground size-1.5 animate-bounce rounded-full" />
+    </span>
+  );
+}
+
 /** Parse one or more SSE frames from a buffer; returns leftover incomplete bytes. */
 function consumeSseBuffer(
   buffer: string,
@@ -387,10 +400,13 @@ export function ChatPanel() {
                     <p className="mb-1 text-xs font-medium opacity-70">
                       {m.role === "user" ? "You" : buddy.name}
                     </p>
-                    <p className="break-words whitespace-pre-wrap [overflow-wrap:anywhere] leading-relaxed">
-                      {m.content ||
-                        (m.role === "assistant" && busy ? "…" : m.content)}
-                    </p>
+                    <div className="break-words whitespace-pre-wrap [overflow-wrap:anywhere] leading-relaxed">
+                      {m.content ? (
+                        m.content
+                      ) : m.role === "assistant" && busy ? (
+                        <TypingDots />
+                      ) : null}
+                    </div>
                   </div>
                   {m.role === "assistant" &&
                   m.sources &&
