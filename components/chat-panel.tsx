@@ -2,9 +2,9 @@
 
 import { FormEvent, useEffect, useRef, useState } from "react";
 
-import { Alert, AlertDescription, AlertTitle } from "@/components/ui/8bit/alert";
-import { Avatar, AvatarFallback } from "@/components/ui/8bit/avatar";
-import { Button } from "@/components/ui/8bit/button";
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
+import { Avatar, AvatarFallback } from "@/components/ui/avatar";
+import { Button } from "@/components/ui/button";
 import {
   Card,
   CardContent,
@@ -12,10 +12,10 @@ import {
   CardFooter,
   CardHeader,
   CardTitle,
-} from "@/components/ui/8bit/card";
-import { Separator } from "@/components/ui/8bit/separator";
-import { Skeleton } from "@/components/ui/8bit/skeleton";
-import { Textarea } from "@/components/ui/8bit/textarea";
+} from "@/components/ui/card";
+import { Separator } from "@/components/ui/separator";
+import { Skeleton } from "@/components/ui/skeleton";
+import { Textarea } from "@/components/ui/textarea";
 import { cn } from "@/lib/utils";
 
 type SystemBuddy = {
@@ -149,7 +149,7 @@ export function ChatPanel() {
     return (
       <div className="mx-auto flex w-full max-w-3xl flex-1 items-center p-4">
         <Alert variant="destructive" className="w-full">
-          <AlertTitle className="retro">Buddy unavailable</AlertTitle>
+          <AlertTitle>Buddy unavailable</AlertTitle>
           <AlertDescription>{loadError}</AlertDescription>
         </Alert>
       </div>
@@ -171,13 +171,13 @@ export function ChatPanel() {
   return (
     <div className="mx-auto flex h-full min-h-0 w-full max-w-3xl flex-1 flex-col gap-4 p-4 md:p-6">
       <header className="flex shrink-0 items-center gap-3">
-        <Avatar className="size-12" variant="pixel" font="retro">
+        <Avatar className="size-12" size="lg">
           {buddy.icon ? null : (
-            <AvatarFallback className="retro text-sm">{initials}</AvatarFallback>
+            <AvatarFallback className="text-sm">{initials}</AvatarFallback>
           )}
         </Avatar>
         <div className="min-w-0">
-          <h1 className="retro text-lg tracking-wide">{buddy.name}</h1>
+          <h1 className="text-lg font-medium tracking-tight">{buddy.name}</h1>
           <p className="text-muted-foreground text-sm">
             BuddAI — chat from video knowledge
           </p>
@@ -186,28 +186,21 @@ export function ChatPanel() {
 
       {notice ? (
         <Alert className="shrink-0">
-          <AlertTitle className="retro text-xs">Session</AlertTitle>
+          <AlertTitle>Session</AlertTitle>
           <AlertDescription>{notice}</AlertDescription>
         </Alert>
       ) : null}
 
       {/* overflow-visible overrides shadcn Card overflow-hidden that clipped bubbles/sources */}
-      <Card
-        font="normal"
-        className="flex min-h-0 flex-1 flex-col overflow-visible!"
-      >
-        <CardHeader className="shrink-0 pb-2" font="normal">
-          <CardTitle className="retro text-sm">Chat</CardTitle>
+      <Card className="flex min-h-0 flex-1 flex-col overflow-visible!">
+        <CardHeader className="shrink-0 pb-2">
+          <CardTitle>Chat</CardTitle>
           <CardDescription>
             Reload starts a fresh chat. Sources come from the seed transcript.
           </CardDescription>
         </CardHeader>
         <Separator />
-        <CardContent
-          font="normal"
-          className="flex min-h-0 flex-1 flex-col overflow-hidden p-0!"
-        >
-          {/* Native scroll: Radix ScrollArea + Card overflow-hidden clipped long answers */}
+        <CardContent className="flex min-h-0 flex-1 flex-col overflow-hidden p-0!">
           <div
             ref={scrollRef}
             className="min-h-0 flex-1 overflow-x-auto overflow-y-auto px-4 py-3"
@@ -229,13 +222,13 @@ export function ChatPanel() {
                 >
                   <div
                     className={cn(
-                      "w-full min-w-0 max-w-full border-2 border-foreground px-3 py-2 text-sm",
+                      "w-full min-w-0 max-w-full rounded-lg border px-3 py-2 text-sm",
                       m.role === "user"
                         ? "bg-primary text-primary-foreground"
                         : "bg-card",
                     )}
                   >
-                    <p className="retro mb-1 text-[10px] opacity-70">
+                    <p className="mb-1 text-xs font-medium opacity-70">
                       {m.role === "user" ? "You" : buddy.name}
                     </p>
                     <p className="break-words whitespace-pre-wrap [overflow-wrap:anywhere] leading-relaxed">
@@ -246,26 +239,26 @@ export function ChatPanel() {
                   m.sources &&
                   m.sources.length > 0 ? (
                     <div className="flex w-full min-w-0 flex-col gap-2">
-                      <p className="retro text-muted-foreground text-[10px]">
+                      <p className="text-muted-foreground text-xs font-medium">
                         Sources
                       </p>
                       <ul className="flex w-full min-w-0 list-none flex-col gap-2 p-0">
                         {m.sources.map((s, i) => (
                           <li
                             key={`${m.id}-src-${i}`}
-                            className="border-foreground bg-secondary text-secondary-foreground w-full min-w-0 border-2 px-3 py-2"
+                            className="border-border bg-secondary text-secondary-foreground w-full min-w-0 rounded-lg border px-3 py-2"
                           >
-                            <p className="retro break-words text-[9px] leading-relaxed [overflow-wrap:anywhere]">
+                            <p className="break-words text-xs font-medium leading-relaxed [overflow-wrap:anywhere]">
                               {s.title ?? s.source} ·{" "}
                               {formatTimestamp(s.startMs)}
                               {s.endMs != null
                                 ? `–${formatTimestamp(s.endMs)}`
                                 : ""}
                             </p>
-                            <p className="mt-1 break-words text-[11px] leading-relaxed opacity-80 [overflow-wrap:anywhere] whitespace-pre-wrap">
+                            <p className="mt-1 break-words text-sm leading-relaxed opacity-80 [overflow-wrap:anywhere] whitespace-pre-wrap">
                               {s.excerpt}
                             </p>
-                            <p className="text-muted-foreground mt-1 break-all font-mono text-[10px]">
+                            <p className="text-muted-foreground mt-1 break-all font-mono text-xs">
                               {s.source}
                             </p>
                           </li>
@@ -286,13 +279,10 @@ export function ChatPanel() {
           </div>
         </CardContent>
         <Separator />
-        <CardFooter
-          font="normal"
-          className="flex shrink-0 flex-col gap-2 p-4"
-        >
+        <CardFooter className="flex shrink-0 flex-col gap-2 border-0 bg-transparent">
           {sendError ? (
             <Alert variant="destructive" className="w-full">
-              <AlertTitle className="retro text-xs">Error</AlertTitle>
+              <AlertTitle>Error</AlertTitle>
               <AlertDescription>{sendError}</AlertDescription>
             </Alert>
           ) : null}

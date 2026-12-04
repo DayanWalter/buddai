@@ -87,7 +87,7 @@ Question in chat
 ```mermaid
 flowchart TB
   subgraph client ["Frontend — Browser"]
-    UI["Next.js App Router pages<br/>app/page.tsx + 8bitcn components<br/>Chat UI only — no secrets, no buddy UUID hardcoded"]
+    UI["Next.js App Router pages<br/>app/page.tsx + shadcn components<br/>Chat UI only — no secrets, no buddy UUID hardcoded"]
   end
 
   subgraph edge ["Backend — same Next.js app server-side"]
@@ -114,14 +114,14 @@ flowchart TB
   LIB -->|"answer + previous_interaction_id"| GEM_C
 ```
 
-**Read as:** Browser hosts the **8bitcn** chat UI. Every chat/buddy call is an **HTTP hop** into **Next.js Route Handlers** (the backend boundary — same deployment, server-only code). Persistence is **Neon Postgres with pgvector**; **Gemini** is called only from the server for embeddings and Interactions chat.
+**Read as:** Browser hosts the **shadcn** chat UI. Every chat/buddy call is an **HTTP hop** into **Next.js Route Handlers** (the backend boundary — same deployment, server-only code). Persistence is **Neon Postgres with pgvector**; **Gemini** is called only from the server for embeddings and Interactions chat.
 
 ### Locked stack (summary)
 
 - **Next.js 16** App Router (workspace `buddai`), React 19, Tailwind 4, bun
 - **Neon Postgres + pgvector** — `vector(1536)`, HNSW + cosine; tables include `buddies`, `videos`, `chunks`, `chat_user_inputs`
 - **Gemini** server-side: embeddings `gemini-embedding-001` @ 1536; chat `gemini-3.5-flash-lite` via Interactions API (`store: true`)
-- **8bitcn** in the browser for the chat UI
+- **shadcn/ui** (base-nova) in the browser for the chat UI
 - Deploy e.g. via **Vercel** (align Neon region with Vercel region)
 
 ---
@@ -130,7 +130,7 @@ flowchart TB
 
 | Component | Role |
 |-----------|------|
-| **Chat UI** | Ask questions, see answers and sources (8bitcn); load system buddy via `GET /api/buddies/system` |
+| **Chat UI** | Ask questions, see answers and sources (shadcn); load system buddy via `GET /api/buddies/system` |
 | **Chat API** | Rate limits + max length; log user input to Neon; search chunks; Gemini answer |
 | **Buddies** | Persona + ownership of the knowledge (`kind`, nullable `owner_id`) |
 | **Videos / sources** | Links or files including processing status |
@@ -183,7 +183,7 @@ Aligned with [BuddAI_MVP_Plan.md](BuddAI_MVP_Plan.md):
 
 - No agents / tool chains
 - No login in Priority 1
-- No custom icon upload (8bitcn Avatar placeholder until later)
+- No custom icon upload (shadcn Avatar placeholder until later)
 - No playlists or many extra source types
 - No synchronous video loading inside the chat request
 - No job-runner implementation in P1 (architecture-ready only; seed is a sync CLI)

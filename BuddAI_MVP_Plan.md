@@ -4,7 +4,7 @@
 
 **What it is:** **BuddAI** is an AI **buddy** platform. Users chat with a buddy whose knowledge comes from **video transcripts** (chunk → embed → retrieve → answer with sources/timestamps). Distinct from keyword/whole-file advisors: **RAG over Neon pgvector**, paraphrased answers.
 
-**Where we are:** **Priority 1 (shippable MVP)** is the active scope. Architecture and product decisions are locked in this file; app code is still largely the Next.js scaffold (`app/`) — **implementation of P1 is next**. Open questions from the plan walk / review are treated as **answered** in the decision blocks below (custom Buddy icon asset still open later; **8bitcn Avatar placeholder** is locked for MVP UI).
+**Where we are:** **Priority 1 (shippable MVP)** is the active scope. Architecture and product decisions are locked in this file; app code is still largely the Next.js scaffold (`app/`) — **implementation of P1 is next**. Open questions from the plan walk / review are treated as **answered** in the decision blocks below (custom Buddy icon asset still open later; **shadcn Avatar placeholder** is locked for MVP UI).
 
 **Product sequence (short):** (1) **MVP** — open site, no login, one system buddy chats over one seed transcript. (2) **After MVP** — session buddies + video + **ephemeral cleanup**; **Auth** only to **keep** a buddy permanently.
 
@@ -16,20 +16,20 @@
 | Embeddings | **`gemini-embedding-001`**, **`vector(1536)`**, HNSW + cosine (`<=>`); L2-normalize after truncate |
 | Chat model | **`gemini-3.5-flash-lite`** via **Interactions API** (`@google/genai`), **`store: true`** + `previous_interaction_id` |
 | Analytics | **Every user input** also stored in Neon (`chat_user_inputs`); Interactions ≠ warehouse |
-| UI | **[8bitcn/ui](https://www.8bitcn.com/)** for the whole chat surface (shadcn registry, retro look) |
+| UI | **[shadcn/ui](https://ui.shadcn.com/)** (base-nova) for the whole chat surface |
 | Seed buddy | Name **`Buddy`** (`kind: system`); **one** video: *13 Years Of Brutally Honest Business Advice in 90 Mins* (Hormozi), YouTube ID **`KhFlD54nQrY`** |
 | Auth | **None in MVP** — open access, immediate chat |
 | Post-MVP | Session buddies + video; auto-delete if no account (**ephemeral cleanup**); Auth to retain |
 
 **Stack snapshot:** Next.js **16** App Router, React 19, Tailwind **4**, bun; Gemini for embed + chat; Neon for vectors + analytics.
 
-**What to do next:** Implement **Priority 1** in order — **1.1** Neon/schema → **1.2** ingest library → **1.3** seed (`Buddy` + Hormozi transcript) → **1.4** chat API → **1.5** 8bitcn UI → **1.6** smoke + deploy. Do **not** build Auth, session buddies, or the job runner in M1 (architecture only where noted). Details, SQL sketches, and API flows live in the sections below; prefer locked **Decision** bullets over older wording if anything conflicts.
+**What to do next:** Implement **Priority 1** in order — **1.1** Neon/schema → **1.2** ingest library → **1.3** seed (`Buddy` + Hormozi transcript) → **1.4** chat API → **1.5** shadcn UI → **1.6** smoke + deploy. Do **not** build Auth, session buddies, or the job runner in M1 (architecture only where noted). Details, SQL sketches, and API flows live in the sections below; prefer locked **Decision** bullets over older wording if anything conflicts.
 
 ---
 
 Based on [BuddAI_Overview.md](BuddAI_Overview.md). Current state: Next.js scaffold in [app/](app/) without chat/DB/ingest. MVP system-buddy seed (locked): **one** Hormozi video — *13 Years Of Brutally Honest Business Advice in 90 Mins* (`KhFlD54nQrY`, see 1.3).
 
-**Defaults (locked in):** Gemini for embeddings + answers; Neon Postgres + pgvector; one shared ingest library for the script and later UI jobs. Embeddings: **`gemini-embedding-001`**, **`vector(1536)`** (not full 3072), HNSW + cosine (`vector_cosine_ops`). Chat UI (1.5): **[8bitcn/ui](https://www.8bitcn.com/)** (retro; not default shadcn styling).
+**Defaults (locked in):** Gemini for embeddings + answers; Neon Postgres + pgvector; one shared ingest library for the script and later UI jobs. Embeddings: **`gemini-embedding-001`**, **`vector(1536)`** (not full 3072), HNSW + cosine (`vector_cosine_ops`). Chat UI (1.5): **[shadcn/ui](https://ui.shadcn.com/)** (base-nova).
 
 **Working rule:** When walking open points in this plan with Dayan, record his statement or decision **next to that step in this file** so nothing is forgotten.
 
@@ -54,7 +54,7 @@ Where the UI lives, where the request crosses into the server, and where data pe
 ```mermaid
 flowchart TB
   subgraph client ["Frontend — Browser"]
-    UI["Next.js App Router pages<br/>app/page.tsx + 8bitcn components<br/>Chat UI only — no secrets, no buddy UUID hardcoded"]
+    UI["Next.js App Router pages<br/>app/page.tsx + shadcn components<br/>Chat UI only — no secrets, no buddy UUID hardcoded"]
   end
 
   subgraph edge ["Backend — same Next.js app server-side"]
@@ -81,7 +81,7 @@ flowchart TB
   LIB -->|"answer + previous_interaction_id"| GEM_C
 ```
 
-**Read as:** Browser hosts the **8bitcn** chat UI. Every chat/buddy call is an **HTTP hop** into **Next.js Route Handlers** (the backend boundary — same deployment, server-only code). Persistence is **Neon Postgres with pgvector**; Gemini is called only from the server for embeddings and Interactions chat.
+**Read as:** Browser hosts the **shadcn** chat UI. Every chat/buddy call is an **HTTP hop** into **Next.js Route Handlers** (the backend boundary — same deployment, server-only code). Persistence is **Neon Postgres with pgvector**; Gemini is called only from the server for embeddings and Interactions chat.
 
 ---
 
@@ -106,7 +106,7 @@ Goal: One fixed buddy, ask questions, answers with sources/timestamps. **Estimat
 | **1.2 Ingest library** | One pipeline in e.g. `lib/ingest/`: (1) normalize ID → (2) read transcript → (3) chunk + timestamps → (4) embed → (5) DB + status `ready`/`failed`. | ~1–1.5 days |
 | **1.3 Seed script** | `scripts/ingest.ts`: create system buddy, ingest **one** locked Hormozi seed video through the pipeline (see decision below). | ~0.5 day |
 | **1.4 Chat API** | `POST /api/chat`: multi-turn `{ message, previousInteractionId?, buddyId }` → embed latest → top-k chunks → Interactions API (`gemini-3.5-flash-lite`) + context → `{ answer, sources[], interactionId }`. | ~1 day |
-| **1.5 Chat UI** | Replace [app/page.tsx](app/page.tsx) with **8bitcn**-based chat: load system buddy via **`GET /api/buddies/system`**, message history, answer + sources/timestamps. No editing; no hardcoded buddy ID. | ~0.5–1 day |
+| **1.5 Chat UI** | Replace [app/page.tsx](app/page.tsx) with **shadcn**-based chat: load system buddy via **`GET /api/buddies/system`**, message history, answer + sources/timestamps. No editing; no hardcoded buddy ID. | ~0.5–1 day |
 | **1.6 Smoke test + deploy** | Manual smoke questions below → matching sources / honest “don’t know”; Vercel + Neon env; README start command. | ~0.5 day |
 
 **Decisions (Priority 1)**
@@ -500,7 +500,7 @@ Goal: One fixed buddy, ask questions, answers with sources/timestamps. **Estimat
 
   Expected: **`data/transcripts/KhFlD54nQrY.json`** (primary) + `.txt`. Point `scripts/ingest.ts` at the JSON. If the `scripts.` import fails, edit `video_ids` / `output_dir` in the script’s `__main__` and copy the JSON into `buddai/data/transcripts/`.
 
-  **System buddy identity — locked / open:** Display name is **`Buddy`** (`kind: system`). **Icon asset still open** for later user customization — but MVP UI **must** show an **8bitcn Avatar placeholder** whenever `buddies.icon` is null/empty (see 1.5).
+  **System buddy identity — locked / open:** Display name is **`Buddy`** (`kind: system`). **Icon asset still open** for later user customization — but MVP UI **must** show a **shadcn Avatar placeholder** whenever `buddies.icon` is null/empty (see 1.5).
 
   **Optional later seeds — expanded (Dayan, post-MVP-ship):** System buddy corpus now includes the original seed **plus** the long-form backlog videos below (same `Buddy` / buddy-scoped retrieval). Shorts like *“Why Do My Employees Leave?”* stay out (too thin for RAG).
   1. *The Best Sales Training On The Internet* — `NcD2t9qt-fM` ✅ ingested
@@ -672,30 +672,29 @@ Goal: One fixed buddy, ask questions, answers with sources/timestamps. **Estimat
   }
   ````
 
-- **1.5 Chat UI — locked:** The entire Priority 1 chat surface is built with **[8bitcn/ui](https://www.8bitcn.com/)** (MIT, free, open source — [TheOrcDev/8bitcn-ui](https://github.com/TheOrcDev/8bitcn-ui)), **not** default shadcn/ui look. Dayan: use 8bitcn for message list, composer, and sources presentation.
+- **1.5 Chat UI — locked:** The entire Priority 1 chat surface is built with **[shadcn/ui](https://ui.shadcn.com/)** (**base-nova** style). Dayan: use shadcn primitives for message list, composer, and sources presentation.
 
   **Decision (load buddy ID via GET — locked):** UI does **not** hardcode a buddy UUID and does **not** read it from env. On mount, call **`GET /api/buddies/system`** (slim Route Handler: shared `getSystemBuddyId` / `SELECT … WHERE kind = 'system'`). Use the returned `id` for subsequent `POST /api/chat` (`buddyId`). No buddy ID constants in client code.
 
   **Decision (visible chat not persisted — locked):** On mount, start with an **empty** message list and **no** `previousInteractionId`. Do not hydrate chat history from localStorage or DB. Same as 1.4 session-reset: reload / new visit = fresh chat; Neon still stores inputs for evaluation only. If the API signals an expired interaction chain while the tab stayed open, show the soft-restart banner (*„Dein vorheriger Chat ist zu alt, wir fangen neu an.“*), clear `previousInteractionId`, and continue chatting — no error screen, composer stays enabled.
 
-  **Decision (Buddy icon placeholder — locked for UI):** While no custom buddy icon is set (`buddies.icon` empty), the UI shows an **8bitcn `Avatar` placeholder** (fallback initials e.g. “B” for Buddy, or the component’s default pixel avatar). Choosing/uploading a real icon remains an **open later question** (user customization post-MVP / when own buddies exist) — it does **not** block 1.5; implement the placeholder rule now.
+  **Decision (Buddy icon placeholder — locked for UI):** While no custom buddy icon is set (`buddies.icon` empty), the UI shows a **shadcn `Avatar` placeholder** (fallback initials e.g. “B” for Buddy). Choosing/uploading a real icon remains an **open later question** (user customization post-MVP / when own buddies exist) — it does **not** block 1.5; implement the placeholder rule now.
 
-  **What it is:** A trusted **shadcn registry** of retro 8-bit components (copy-paste into the app). Visual kit = 8bitcn; the shadcn CLI remains the installer underneath (8bitcn wraps/depends on base shadcn primitives).
+  **What it is:** Official **shadcn/ui** components (copy-paste via CLI into `components/ui`). Style preset: **base-nova** (Base UI primitives + Tailwind).
 
   **Install / registry (when implementing 1.5):**
   1. Ensure Tailwind + `@/*` alias (already true for this Next scaffold).
   2. `bunx shadcn@latest init` → creates `components.json`, `lib/utils` (`cn`), theme CSS variables.
-  3. Add components: `bunx shadcn@latest add @8bitcn/button` (first add registers `@8bitcn` → `https://8bitcn.com/r/{name}.json` in `components.json`).
-  4. Further: `@8bitcn/input`, `@8bitcn/textarea`, `@8bitcn/card`, `@8bitcn/scroll-area`, `@8bitcn/avatar`, `@8bitcn/badge`, `@8bitcn/separator`, `@8bitcn/skeleton`, `@8bitcn/alert` as needed.
-  5. Import from `@/components/ui/8bit/...` (plus `retro.css` pulled with components).
+  3. Add components: `bunx shadcn@latest add button textarea card avatar separator skeleton alert badge` (and `input` if needed).
+  4. Import from `@/components/ui/...`.
 
-  **Stack fit:** Compatible with **Next.js App Router** and **Tailwind** (project: Next **16.4.x**, Tailwind **4.x**, React 19, bun). Same path as official shadcn Next + Tailwind v4 install; no separate runtime package beyond what the CLI copies + peers (`class-variance-authority`, Radix, etc.).
+  **Stack fit:** Compatible with **Next.js App Router** and **Tailwind** (project: Next **16.4.x**, Tailwind **4.x**, React 19, bun). Same path as official shadcn Next + Tailwind v4 install; peers as copied by the CLI (`class-variance-authority`, `@base-ui/react`, etc.).
 
   **Chat coverage:** No dedicated “Chat” block — compose the UI from primitives:
-  - Message list → `ScrollArea` + `Card` / bubbles (+ optional `Avatar` for Buddy)
+  - Message list → native scroll + `Card` / bubbles (+ `Avatar` for Buddy)
   - Input → `Textarea` or `Input` + `Button`
   - Sources / timestamps → `Badge`, `Card`, `Separator` (and `Skeleton`/`Alert` for loading/errors)
-  That is enough for MVP; message layout is app code on top of 8bitcn.
+  That is enough for MVP; message layout is app code on top of shadcn.
 
 - **1.6 Smoke test + deploy — locked (manual start set):** After seed + chat work locally, run these **three manual** questions against the system buddy (Hormozi seed `KhFlD54nQrY`). Not automated tests — a checklist for humans before / after deploy.
 
@@ -755,7 +754,7 @@ See **Product sequence** under Priority 1 (single source of truth for timing).
 ## Open questions (walk next with Dayan)
 
 1. **Background job runner (re-check before implement):** Confirm still “architecture only in MVP” vs minimal async path once Vercel timeouts + post-MVP video UI are concrete.
-2. **Buddy icon (custom asset):** Still open for later user choice; **MVP UI rule locked** — 8bitcn Avatar placeholder until then (see 1.5).
+2. **Buddy icon (custom asset):** Still open for later user choice; **MVP UI rule locked** — shadcn Avatar placeholder until then (see 1.5).
 3. **Auth provider:** Choose when starting the **post-MVP** Auth + own-buddies phase (Neon Auth / Managed Better Auth, or other). **Irrelevant to MVP.** Timing itself is locked in **Product sequence**.
 
 ## Order and milestones

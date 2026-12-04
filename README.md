@@ -7,7 +7,7 @@ Transcript-RAG buddy chat: ask a system buddy questions grounded in video transc
 - Next.js 16 App Router, React 19, Tailwind 4, bun
 - Neon Postgres + pgvector (`vector(1536)`, HNSW cosine)
 - Gemini: `gemini-embedding-001` @ 1536, chat via Interactions API (`gemini-3.5-flash-lite`)
-- UI: [8bitcn/ui](https://www.8bitcn.com/)
+- UI: [shadcn/ui](https://ui.shadcn.com/) (base-nova)
 
 ## Setup
 
