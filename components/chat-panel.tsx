@@ -26,6 +26,7 @@ type SystemBuddy = {
 };
 
 type ChatSource = {
+  chunkId?: number;
   source: string;
   title: string | null;
   startMs: number | null;
@@ -149,6 +150,13 @@ export function ChatPanel() {
     const priorUserMessage = [...messages]
       .reverse()
       .find((m) => m.role === "user")?.content;
+    const priorAssistant = [...messages]
+      .reverse()
+      .find((m) => m.role === "assistant" && m.content.trim());
+    const priorAssistantMessage = priorAssistant?.content;
+    const priorChunkIds = (priorAssistant?.sources ?? [])
+      .map((s) => s.chunkId)
+      .filter((id): id is number => typeof id === "number" && id > 0);
 
     const assistantId = crypto.randomUUID();
 
@@ -171,6 +179,8 @@ export function ChatPanel() {
           buddyId: buddy.id,
           previousInteractionId,
           ...(priorUserMessage ? { priorUserMessage } : {}),
+          ...(priorAssistantMessage ? { priorAssistantMessage } : {}),
+          ...(priorChunkIds.length > 0 ? { priorChunkIds } : {}),
         }),
       });
 

@@ -26,6 +26,7 @@ export function buildSystemInstruction(hits: ChunkHit[]): string {
     "Talk like a real chat: direct, warm, and concise (about 1–3 short paragraphs, or a few bullets if clearer).",
     "Match the user's language (e.g. German in → German out).",
     "Answer using ONLY the transcript CONTEXT below (and prior turns for continuity).",
+    "If the user sends a short reply (a number, yes/no, a brief value), treat it as continuing the prior topic — do not pivot to unrelated numbers that merely appear in CONTEXT.",
     "If CONTEXT is not enough for a factual claim, say you don't know and invite a rephrase — do not invent facts or use general world knowledge outside CONTEXT.",
     "Paraphrase; do not dump raw captions. Optionally end with one short follow-up question when it helps the conversation.",
     "",
