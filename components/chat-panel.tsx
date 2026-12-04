@@ -69,9 +69,9 @@ function sourceLabel(s: ChatSource): string {
 }
 
 const STARTER_PROMPTS = [
-  "What does Alex say about pricing?",
-  "How does he think about sales reps?",
-  "What does he mean by software as a business?",
+  "What do you say about pricing?",
+  "How do you think about sales reps?",
+  "What do you mean by software as a business?",
 ] as const;
 
 function TypingDots() {
