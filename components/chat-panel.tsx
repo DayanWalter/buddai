@@ -183,8 +183,8 @@ export function ChatPanel() {
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [sendError, setSendError] = useState<string | null>(null);
-  const bottomRef = useRef<HTMLDivElement | null>(null);
   const scrollRef = useRef<HTMLDivElement | null>(null);
+  const stickToBottomRef = useRef(true);
 
   useEffect(() => {
     let cancelled = false;
@@ -208,13 +208,24 @@ export function ChatPanel() {
   }, []);
 
   useEffect(() => {
-    bottomRef.current?.scrollIntoView({ behavior: "smooth", block: "end" });
+    const el = scrollRef.current;
+    if (!el || !stickToBottomRef.current) return;
+    el.scrollTop = el.scrollHeight;
   }, [messages, busy]);
+
+  function onMessagesScroll() {
+    const el = scrollRef.current;
+    if (!el) return;
+    const distanceFromBottom = el.scrollHeight - el.scrollTop - el.clientHeight;
+    stickToBottomRef.current = distanceFromBottom < 80;
+  }
 
   async function sendMessage(raw: string) {
     if (!buddy || busy) return;
     const message = raw.trim();
     if (!message) return;
+
+    stickToBottomRef.current = true;
 
     const priorUserMessage = [...messages]
       .reverse()
@@ -394,8 +405,7 @@ export function ChatPanel() {
         </Alert>
       ) : null}
 
-      {/* overflow-visible overrides shadcn Card overflow-hidden that clipped bubbles/sources */}
-      <Card className="flex min-h-0 flex-1 flex-col overflow-visible!">
+      <Card className="flex min-h-0 flex-1 flex-col overflow-hidden">
         <CardHeader className="shrink-0 pb-2">
           <CardTitle>Chat</CardTitle>
           <CardDescription>
@@ -406,7 +416,8 @@ export function ChatPanel() {
         <CardContent className="flex min-h-0 flex-1 flex-col overflow-hidden p-0!">
           <div
             ref={scrollRef}
-            className="min-h-0 flex-1 overflow-x-auto overflow-y-auto px-4 py-3"
+            onScroll={onMessagesScroll}
+            className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto px-4 py-3"
           >
             <div className="flex w-full min-w-0 flex-col gap-4">
               {messages.length === 0 ? (
@@ -492,7 +503,6 @@ export function ChatPanel() {
                   ) : null}
                 </div>
               ))}
-              <div ref={bottomRef} />
             </div>
           </div>
         </CardContent>
