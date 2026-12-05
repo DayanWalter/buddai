@@ -1,6 +1,7 @@
 "use client";
 
 import { FormEvent, useEffect, useRef, useState } from "react";
+import ReactMarkdown from "react-markdown";
 
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
@@ -84,6 +85,59 @@ function TypingDots() {
       <span className="bg-muted-foreground size-1.5 animate-bounce rounded-full [animation-delay:-0.15s]" />
       <span className="bg-muted-foreground size-1.5 animate-bounce rounded-full" />
     </span>
+  );
+}
+
+function MessageMarkdown({ content }: { content: string }) {
+  return (
+    <ReactMarkdown
+      components={{
+        p: ({ children }) => (
+          <p className="mb-2 last:mb-0 leading-relaxed">{children}</p>
+        ),
+        ul: ({ children }) => (
+          <ul className="mb-2 list-disc space-y-1 pl-5 last:mb-0">{children}</ul>
+        ),
+        ol: ({ children }) => (
+          <ol className="mb-2 list-decimal space-y-1 pl-5 last:mb-0">
+            {children}
+          </ol>
+        ),
+        li: ({ children }) => (
+          <li className="leading-relaxed [&>p]:mb-0">{children}</li>
+        ),
+        strong: ({ children }) => (
+          <strong className="font-semibold">{children}</strong>
+        ),
+        em: ({ children }) => <em className="italic">{children}</em>,
+        a: ({ href, children }) => (
+          <a
+            href={href}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="underline underline-offset-2"
+          >
+            {children}
+          </a>
+        ),
+        code: ({ children }) => (
+          <code className="bg-muted rounded px-1 py-0.5 font-mono text-[0.85em]">
+            {children}
+          </code>
+        ),
+        h1: ({ children }) => (
+          <p className="mb-2 font-semibold last:mb-0">{children}</p>
+        ),
+        h2: ({ children }) => (
+          <p className="mb-2 font-semibold last:mb-0">{children}</p>
+        ),
+        h3: ({ children }) => (
+          <p className="mb-2 font-semibold last:mb-0">{children}</p>
+        ),
+      }}
+    >
+      {content}
+    </ReactMarkdown>
   );
 }
 
@@ -399,9 +453,13 @@ export function ChatPanel() {
                     <p className="mb-1 text-xs font-medium opacity-70">
                       {m.role === "user" ? "You" : buddy.name}
                     </p>
-                    <div className="break-words whitespace-pre-wrap [overflow-wrap:anywhere] leading-relaxed">
+                    <div className="break-words [overflow-wrap:anywhere] leading-relaxed">
                       {m.content ? (
-                        m.content
+                        m.role === "assistant" ? (
+                          <MessageMarkdown content={m.content} />
+                        ) : (
+                          <p className="whitespace-pre-wrap">{m.content}</p>
+                        )
                       ) : m.role === "assistant" && busy ? (
                         <TypingDots />
                       ) : null}
