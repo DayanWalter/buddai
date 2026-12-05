@@ -12,10 +12,11 @@ import { sql } from "@/lib/db";
 import { embedQuery } from "@/lib/embed";
 import { clientIpFromRequest, takeToken } from "@/lib/rate-limit";
 import {
+  FINAL_HIT_LIMIT,
   buildRetrievalEmbedText,
   getChunksByIds,
   isShortFollowUp,
-  searchChunks,
+  retrieveContextChunks,
   type ChunkHit,
 } from "@/lib/search";
 
@@ -90,7 +91,7 @@ export async function POST(req: NextRequest) {
       ? body.priorChunkIds
           .map((id: unknown) => Number(id))
           .filter((id: number) => Number.isInteger(id) && id > 0)
-          .slice(0, 5)
+          .slice(0, FINAL_HIT_LIMIT)
       : [];
     const previousInteractionId =
       typeof body.previousInteractionId === "string" &&
@@ -150,10 +151,10 @@ export async function POST(req: NextRequest) {
         enrichWithPriorUser: shortFollowUp,
       });
       const queryEmbedding = await embedQuery(embedText);
-      hits = await searchChunks({
+      hits = await retrieveContextChunks({
         buddyId,
         queryEmbedding,
-        limit: 5,
+        queryText: embedText,
       });
     }
 
