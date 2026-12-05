@@ -10,7 +10,9 @@
     "db:migrate": "tsx scripts/db-migrate.ts",
     "db:ingest": "tsx scripts/ingest.ts",
     "transcript:download": "python3 scripts/download-transcripts.py",
-    "transcript:chunks": "tsx scripts/count-chunks.ts"
+    "transcript:chunks": "tsx scripts/count-chunks.ts",
+    "eval:retrieval": "tsx scripts/eval-retrieval.ts",
+    "eval:chat-followup": "tsx scripts/eval-chat-followup.ts"
   },
   "dependencies": {
     "@base-ui/react": "^1.9.0",

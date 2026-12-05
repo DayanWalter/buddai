@@ -12,6 +12,7 @@
 
 # testing
 /coverage
+scripts/eval-*-last.json
 
 # next.js
 /.next/

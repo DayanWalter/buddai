@@ -15,7 +15,7 @@ import {
   FINAL_HIT_LIMIT,
   buildRetrievalEmbedText,
   getChunksByIds,
-  isShortFollowUp,
+  isContinuingFollowUp,
   retrieveContextChunks,
   type ChunkHit,
 } from "@/lib/search";
@@ -130,13 +130,13 @@ export async function POST(req: NextRequest) {
     `;
     const chatUserInputId = logged[0]?.id;
 
-    // Flow step 3 — short follow-ups reuse prior chunks; else search current question only
+    // Flow step 3 — continuing follow-ups reuse prior chunks; else search
     let hits: ChunkHit[] = [];
     let retrievalMode: "reuse" | "search" = "search";
     let embedText: string | undefined;
-    const shortFollowUp = isShortFollowUp(message);
+    const continuing = isContinuingFollowUp(message);
 
-    if (shortFollowUp && priorChunkIds.length > 0) {
+    if (continuing && priorChunkIds.length > 0) {
       hits = await getChunksByIds({ buddyId, chunkIds: priorChunkIds });
       if (hits.length > 0) {
         retrievalMode = "reuse";
@@ -145,10 +145,11 @@ export async function POST(req: NextRequest) {
 
     if (retrievalMode === "search") {
       // Do not prepend prior assistant answers — they hijack retrieval on topic changes.
+      // Continuing follow-ups without reusable ids: enrich with prior user topic.
       embedText = buildRetrievalEmbedText({
         message,
         priorUserMessage,
-        enrichWithPriorUser: shortFollowUp,
+        enrichWithPriorUser: continuing,
       });
       const queryEmbedding = await embedQuery(embedText);
       hits = await retrieveContextChunks({

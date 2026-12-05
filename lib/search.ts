@@ -48,13 +48,22 @@ export const EXPAND_HIT_CAP = 16;
 export const FINAL_HIT_LIMIT = 6;
 
 /**
- * Short / anaphoric replies ("50", "ja", "20%") are bad standalone retrieval queries.
- * Reuse prior hits instead of embedding them alone.
+ * Short / anaphoric replies that depend on prior turn context.
+ * Bad as standalone retrieval queries — reuse prior chunks (or enrich embed).
  */
 export function isShortFollowUp(message: string): boolean {
+  return isContinuingFollowUp(message);
+}
+
+/**
+ * Topic-continuing follow-ups: pronouns / “why is that” / “tell me more”
+ * without introducing a clear new subject for fresh search.
+ */
+export function isContinuingFollowUp(message: string): boolean {
   const m = message.trim();
-  if (!m || m.length > 48) return false;
-  const lower = m.toLowerCase();
+  if (!m || m.length > 120) return false;
+  const lower = m.toLowerCase().replace(/[?!.,;:]+$/g, "").trim();
+
   const acknowledgements = new Set([
     "ja",
     "nein",
@@ -71,8 +80,35 @@ export function isShortFollowUp(message: string): boolean {
   ]);
   if (acknowledgements.has(lower)) return true;
   if (/^[\d\s.,€$£¥%+\-\/]+$/.test(m)) return true;
+
+  const continuingPatterns = [
+    /^what do you (think|mean)(,|\s+why|\s+about (that|this|it))?\s*$/i,
+    /^what do you think,?\s+why is that\b/i,
+    /^why (is|was|are|do|does|did|would|should) (that|this|it)\b/i,
+    /^why is that\b/i,
+    /^(and )?why(\s+is that)?\s*$/i,
+    /^(can you )?(explain|expand|elaborate)( on)? (that|this|it)( more| further)?\s*$/i,
+    /^(can you )?(explain|expand|elaborate) more\b/i,
+    /^tell me more\b/i,
+    /^go on\b/i,
+    /^what about (that|this|it)\??\s*$/i,
+    /^(how|why) so\??\s*$/i,
+    /^say more\b/i,
+    /^more detail(s)?\b/i,
+  ];
+  if (continuingPatterns.some((re) => re.test(lower))) return true;
+
   const words = m.split(/\s+/).filter(Boolean);
-  return words.length <= 3 && m.length <= 24;
+  if (words.length <= 3 && m.length <= 24) return true;
+  // Slightly longer but mostly referential glue — no new topical nouns
+  if (words.length <= 8 && m.length <= 64) {
+    const contentTerms = queryTerms(m).filter(
+      (t) =>
+        !["think", "mean", "explain", "detail", "detailed", "more"].includes(t),
+    );
+    if (contentTerms.length === 0) return true;
+  }
+  return false;
 }
 
 /**
@@ -326,9 +362,13 @@ const QUERY_STOPWORDS = new Set([
 export function queryTerms(queryText: string): string[] {
   const seen = new Set<string>();
   const terms: string[] = [];
-  for (const raw of queryText.toLowerCase().match(/[a-z0-9äöüß]+/gi) ?? []) {
+  for (const raw of queryText.match(/[A-Za-z0-9äöüÄÖÜß]+/g) ?? []) {
     const t = raw.toLowerCase();
-    if (t.length < 3 || QUERY_STOPWORDS.has(t) || seen.has(t)) continue;
+    if (QUERY_STOPWORDS.has(t) || seen.has(t)) continue;
+    // Keep short acronyms as typed (CAC, LTV, AI); otherwise min length 3
+    const isAcronym = raw.length <= 4 && raw === raw.toUpperCase() && /[A-Z]/.test(raw);
+    if (!isAcronym && t.length < 3) continue;
+    if (isAcronym && raw.length < 2) continue;
     seen.add(t);
     terms.push(t);
   }
@@ -476,21 +516,145 @@ export async function searchChunks(opts: {
   return rows as ChunkHit[];
 }
 
+/** Distance assigned to lexical recall hits so they can win primary selection. */
+export const LEXICAL_INJECT_DISTANCE = 0.2;
+
+const LEXICAL_SEARCH_SKIP = new Set([
+  "explain",
+  "sentence",
+  "detailed",
+  "detail",
+  "details",
+  "about",
+  "think",
+  "meaning",
+  "should",
+  "would",
+  "could",
+  "please",
+  "thanks",
+  "thank",
+  "which",
+  "where",
+  "there",
+  "their",
+  "these",
+  "those",
+  "something",
+  "anything",
+  "everything",
+  // Too common alone — need multi-term overlap to inject
+  "sales",
+  "money",
+  "people",
+  "business",
+  "company",
+  "companies",
+  "framework",
+  "process",
+  "training",
+  "relate",
+  "related",
+  "relation",
+]);
+
 /**
- * Full chat retrieval: candidates → distance band → drop weak cross-video
- * hits → diversify seeds → forward-expand primary → pin lexical + seed
- * window → thin remaining for CONTEXT.
+ * Keyword recall: fetch by distinctive terms, score by how many query terms
+ * appear in the chunk, keep multi-term hits (avoids "sales" hijacking primary).
+ */
+export async function searchChunksByTerms(opts: {
+  buddyId: string;
+  queryText: string;
+  limit?: number;
+}): Promise<ChunkHit[]> {
+  const limit = opts.limit ?? 6;
+  const terms = queryTerms(opts.queryText)
+    .filter((t) => t.length >= 5 && !LEXICAL_SEARCH_SKIP.has(t))
+    .sort((a, b) => b.length - a.length)
+    .slice(0, 5);
+  if (terms.length === 0) return [];
+
+  const byId = new Map<number, ChunkHit & { _score?: number }>();
+
+  for (const term of terms) {
+    const pattern = `%${term}%`;
+    const rows = await sql`
+      SELECT
+        c.id,
+        c.content,
+        c.start_ms,
+        c.end_ms,
+        c.chunk_index,
+        v.video_id AS source_video_id,
+        v.title AS source_title,
+        ${LEXICAL_INJECT_DISTANCE}::float8 AS distance
+      FROM chunks c
+      JOIN videos v ON v.id = c.video_id
+      WHERE v.buddy_id = ${opts.buddyId}::uuid
+        AND v.status = 'ready'
+        AND lower(c.content) LIKE ${pattern}
+      ORDER BY c.id
+      LIMIT 12
+    `;
+    for (const row of rows as ChunkHit[]) {
+      const id = Number(row.id);
+      const prev = byId.get(id);
+      if (!prev) byId.set(id, { ...row, _score: 1 });
+      else prev._score = (prev._score ?? 1) + 1;
+    }
+  }
+
+  const scored = [...byId.values()].map((h) => {
+    const content = h.content.toLowerCase();
+    const score = terms.reduce(
+      (n, t) => n + (content.includes(t) ? 1 : 0),
+      0,
+    );
+    return { ...h, _score: score };
+  });
+
+  const minScore = terms.length >= 2 ? 2 : 1;
+  return scored
+    .filter((h) => (h._score ?? 0) >= minScore)
+    .sort((a, b) => (b._score ?? 0) - (a._score ?? 0) || a.id - b.id)
+    .slice(0, limit)
+    .map(({ _score: _s, ...hit }) => hit);
+}
+
+function mergeHitsById(primary: ChunkHit[], extra: ChunkHit[]): ChunkHit[] {
+  const byId = new Map<number, ChunkHit>();
+  for (const h of primary) byId.set(Number(h.id), h);
+  for (const h of extra) {
+    const id = Number(h.id);
+    const prev = byId.get(id);
+    if (!prev || h.distance < prev.distance) byId.set(id, h);
+  }
+  return [...byId.values()].sort(
+    (a, b) => a.distance - b.distance || a.chunk_index - b.chunk_index,
+  );
+}
+
+/**
+ * Full chat retrieval: vector + lexical recall → filters → diversify →
+ * forward-expand primary → pin lexical/window → thin for CONTEXT.
  */
 export async function retrieveContextChunks(opts: {
   buddyId: string;
   queryEmbedding: number[];
   queryText?: string;
 }): Promise<ChunkHit[]> {
-  const raw = await searchChunks({
+  const rawVector = await searchChunks({
     buddyId: opts.buddyId,
     queryEmbedding: opts.queryEmbedding,
     limit: SEARCH_CANDIDATE_LIMIT,
   });
+  const rawLexical = opts.queryText?.trim()
+    ? await searchChunksByTerms({
+        buddyId: opts.buddyId,
+        queryText: opts.queryText,
+      })
+    : [];
+  const raw = mergeHitsById(rawVector, rawLexical);
   const inBand = filterHitsByDistance(raw, RETRIEVAL_DISTANCE_SLACK);
   const candidates = filterCrossVideoHits(inBand, CROSS_VIDEO_DISTANCE_SLACK);
   const seeds = diversifyHits(candidates, {
