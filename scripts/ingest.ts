@@ -50,6 +50,18 @@ const SEED_VIDEOS = [
     id: "oUmxbNB6BH0",
     title: "Unfortunately, Business Really Is This Simple",
   },
+  {
+    id: "21flGkcZO3A",
+    title: "How to become rich with social media (my exact playbook)",
+  },
+  {
+    id: "jfW6gL6hKhk",
+    title: "If I Wanted to Make My First $100K in 2026, I'd Do This",
+  },
+  {
+    id: "HxEQCHpZzHk",
+    title: "How to Grow Your Business SO Fast in 2026 It Feels ILLEGAL",
+  },
 ] as const;
 
 async function main() {
