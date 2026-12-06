@@ -1,11 +1,12 @@
 /**
  * Retrieval eval harness — ≥30 cases, no full chat required.
  *
- *   bun run scripts/eval-retrieval.ts
+ *   bun run eval:retrieval
  */
 import { config } from "dotenv";
 config({ path: ".env.local" });
 
+import { writeFile } from "fs/promises";
 import { getSystemBuddyId } from "../lib/buddies";
 import { embedQuery } from "../lib/embed";
 import {
@@ -465,7 +466,7 @@ async function main() {
 
   // Machine-readable for iteration
   const outPath = "scripts/eval-retrieval-last.json";
-  await Bun.write(outPath, JSON.stringify({ passed, total: results.length, results }, null, 2));
+  await writeFile(outPath, JSON.stringify({ passed, total: results.length, results }, null, 2));
   console.log(`\nwrote ${outPath}`);
 
   if (failed.length) process.exitCode = 1;
