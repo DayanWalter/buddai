@@ -25,7 +25,7 @@ function mapSegments(raw: RawSegment[]): TranscriptSegment[] {
     .filter((s) => s.text.length > 0);
 }
 
-/** MVP: load local JSON from download_transcripts_colab.py shape. */
+/** MVP: load local JSON from scripts/download-transcripts.py shape. */
 export async function loadTranscriptFromFile(path: string): Promise<Transcript> {
   const rawText = await readFile(path, "utf8");
 

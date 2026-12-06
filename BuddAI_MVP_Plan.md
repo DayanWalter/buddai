@@ -2,34 +2,36 @@
 
 ## Project overview (read first — for a new session)
 
-**What it is:** **BuddAI** is an AI **buddy** platform. Users chat with a buddy whose knowledge comes from **video transcripts** (chunk → embed → retrieve → answer with sources/timestamps). Distinct from keyword/whole-file advisors: **RAG over Neon pgvector**, paraphrased answers.
+**What it is:** **BuddAI** is an AI **buddy** platform. Users chat with a buddy whose knowledge comes from **video transcripts** (chunk → embed → retrieve → answer with sources/timestamps). Grounded via **RAG over Neon pgvector**, paraphrased answers — not keyword match over whole transcript files.
 
-**Where we are:** **Priority 1 (shippable MVP)** is the active scope. Architecture and product decisions are locked in this file; app code is still largely the Next.js scaffold (`app/`) — **implementation of P1 is next**. Open questions from the plan walk / review are treated as **answered** in the decision blocks below (custom Buddy icon asset still open later; **shadcn Avatar placeholder** is locked for MVP UI).
+**Where we are:** **Priority 1 (MVP) is shipped** — schema, ingest, multi-video seed, chat SSE, shadcn UI, rate limits, eval scripts, Vercel deploy. This file keeps locked decisions and history; **current behavior lives in code** + [BuddAI_Overview.md](BuddAI_Overview.md) / [README.md](README.md). Next scope is **post-MVP** (session buddies, video UI, ephemeral cleanup, Auth). Custom Buddy icon asset still open later; **shadcn Avatar placeholder** remains the MVP UI rule.
 
-**Product sequence (short):** (1) **MVP** — open site, no login, one system buddy chats over one seed transcript. (2) **After MVP** — session buddies + video + **ephemeral cleanup**; **Auth** only to **keep** a buddy permanently.
+**Product sequence (short):** (1) **MVP (done)** — open site, no login, system buddy **`Buddy`** over a Hormozi transcript corpus. (2) **After MVP** — session buddies + video + **ephemeral cleanup**; **Auth** only to **keep** a buddy permanently.
 
-**Core decisions (locked):**
+**Core decisions (locked / implemented):**
 
 | Topic | Decision |
 |--------|----------|
-| DB | **Neon Postgres + pgvector**, wired **immediately** in P1 (schema, env, migrate, search) |
+| DB | **Neon Postgres + pgvector** (`db/schema.sql`, migrate, `lib/db.ts`, `lib/search.ts`) |
 | Embeddings | **`gemini-embedding-001`**, **`vector(1536)`**, HNSW + cosine (`<=>`); L2-normalize after truncate |
-| Chat model | **`gemini-3.5-flash-lite`** via **Interactions API** (`@google/genai`), **`store: true`** + `previous_interaction_id` |
+| Chat model | **`gemini-3.5-flash-lite`** (fallback **`gemini-3.1-flash-lite`**) via **Interactions API** (`@google/genai`), **`store: true`**, streaming + `previous_interaction_id` |
+| Chat transport | **`POST /api/chat` returns SSE** (`sources` → `delta`* → `done` / `error`) — not a single JSON answer blob |
 | Analytics | **Every user input** also stored in Neon (`chat_user_inputs`); Interactions ≠ warehouse |
-| UI | **[shadcn/ui](https://ui.shadcn.com/)** (base-nova) for the whole chat surface |
-| Seed buddy | Name **`Buddy`** (`kind: system`); **one** video: *13 Years Of Brutally Honest Business Advice in 90 Mins* (Hormozi), YouTube ID **`KhFlD54nQrY`** |
+| Retrieval | Candidate pool **12** → expand/diversify → **final CONTEXT ≤ 6**; continuing follow-ups may **reuse** prior chunk IDs |
+| UI | **[shadcn/ui](https://ui.shadcn.com/)** (base-nova) + `components/chat-panel.tsx` |
+| Seed buddy | Name **`Buddy`** (`kind: system`); corpus = **`SEED_VIDEOS` in `scripts/ingest.ts`** (14 Hormozi long-form videos; primary seed `KhFlD54nQrY`) |
 | Auth | **None in MVP** — open access, immediate chat |
 | Post-MVP | Session buddies + video; auto-delete if no account (**ephemeral cleanup**); Auth to retain |
 
-**Stack snapshot:** Next.js **16** App Router, React 19, Tailwind **4**, bun; Gemini for embed + chat; Neon for vectors + analytics.
+**Stack snapshot:** Next.js **16** App Router, React 19, Tailwind **4**, bun; Gemini for embed + chat; Neon for vectors + analytics. Deploy: Vercel **`fra1`**, Neon **`aws-eu-central-1`**.
 
-**What to do next:** Implement **Priority 1** in order — **1.1** Neon/schema → **1.2** ingest library → **1.3** seed (`Buddy` + Hormozi transcript) → **1.4** chat API → **1.5** shadcn UI → **1.6** smoke + deploy. Do **not** build Auth, session buddies, or the job runner in M1 (architecture only where noted). Details, SQL sketches, and API flows live in the sections below; prefer locked **Decision** bullets over older wording if anything conflicts.
+**What to do next:** Post-MVP work (Priority 2 + Auth/ephemeral) — not re-implement P1. Prefer locked **Decision** bullets and **code** over older “scaffold / implement next” wording if anything conflicts.
 
 ---
 
-Based on [BuddAI_Overview.md](BuddAI_Overview.md). Current state: Next.js scaffold in [app/](app/) without chat/DB/ingest. MVP system-buddy seed (locked): **one** Hormozi video — *13 Years Of Brutally Honest Business Advice in 90 Mins* (`KhFlD54nQrY`, see 1.3).
+Based on [BuddAI_Overview.md](BuddAI_Overview.md). **Current state:** full MVP in repo (`lib/`, `app/api/`, `scripts/`, `db/schema.sql`). System buddy corpus: Hormozi videos listed under **1.3** / `SEED_VIDEOS`.
 
-**Defaults (locked in):** Gemini for embeddings + answers; Neon Postgres + pgvector; one shared ingest library for the script and later UI jobs. Embeddings: **`gemini-embedding-001`**, **`vector(1536)`** (not full 3072), HNSW + cosine (`vector_cosine_ops`). Chat UI (1.5): **[shadcn/ui](https://ui.shadcn.com/)** (base-nova).
+**Defaults (locked in):** Gemini for embeddings + answers; Neon Postgres + pgvector; one shared ingest library for the script and later UI jobs. Embeddings: **`gemini-embedding-001`**, **`vector(1536)`** (not full 3072), HNSW + cosine (`vector_cosine_ops`). Chat UI: **[shadcn/ui](https://ui.shadcn.com/)** (base-nova).
 
 **Working rule:** When walking open points in this plan with Dayan, record his statement or decision **next to that step in this file** so nothing is forgotten.
 
@@ -59,8 +61,8 @@ flowchart TB
 
   subgraph edge ["Backend — same Next.js app server-side"]
     GET["GET /api/buddies/system"]
-    POST["POST /api/chat"]
-    LIB["lib/: db, search, embed, ingest<br/>scripts/: migrate, ingest seed CLI"]
+    POST["POST /api/chat · SSE"]
+    LIB["lib/: db, search, embed, chat, ingest<br/>scripts/: migrate, ingest, download, eval"]
   end
 
   subgraph data ["Database"]
@@ -69,45 +71,45 @@ flowchart TB
 
   subgraph external ["External APIs"]
     GEM_E["Gemini Embeddings<br/>gemini-embedding-001 @ 1536"]
-    GEM_C["Gemini Interactions<br/>gemini-3.5-flash-lite · store true"]
+    GEM_C["Gemini Interactions<br/>gemini-3.5-flash-lite · store true · stream"]
   end
 
   UI -->|"HTTP JSON"| GET
-  UI -->|"HTTP JSON · message · previousInteractionId · buddyId"| POST
+  UI -->|"SSE · message · previousInteractionId · buddyId · priorChunkIds"| POST
   GET --> LIB
   POST --> LIB
   LIB -->|"SQL"| NEON
   LIB -->|"embed query / chunks"| GEM_E
-  LIB -->|"answer + previous_interaction_id"| GEM_C
+  LIB -->|"stream + previous_interaction_id"| GEM_C
 ```
 
-**Read as:** Browser hosts the **shadcn** chat UI. Every chat/buddy call is an **HTTP hop** into **Next.js Route Handlers** (the backend boundary — same deployment, server-only code). Persistence is **Neon Postgres with pgvector**; Gemini is called only from the server for embeddings and Interactions chat.
+**Read as:** Browser hosts the **shadcn** chat UI. Every chat/buddy call is an **HTTP hop** into **Next.js Route Handlers** (the backend boundary — same deployment, server-only code). Chat answers **stream over SSE**. Persistence is **Neon Postgres with pgvector**; Gemini is called only from the server for embeddings and Interactions chat.
 
 ---
 
-## Priority 1 – Working core (shippable MVP)
+## Priority 1 – Working core (shippable MVP) — **DONE**
 
-Goal: One fixed buddy, ask questions, answers with sources/timestamps. **Estimate: 3–5 person-days.**
+Goal: One fixed buddy, ask questions, answers with sources/timestamps. **Status: implemented and deployed.**
 
-**Execution rule (Priority 1 / MVP only):** Each implementation step (**1.1**, **1.2**, **1.3**, **1.4**, **1.5**, **1.6**) gets its **own single git commit**. Do **not** bundle multiple steps into one commit. This rule applies **only** to Priority 1 / the MVP — not to later phases unless restated.
+**Execution rule (Priority 1 / MVP only — historical):** Each implementation step (**1.1**–**1.6**) was intended as its **own single git commit**. Applies **only** to Priority 1 — not to later phases unless restated.
 
 **Execution rule (ingest / embed — all priorities):** Gemini Free Tier ≈ **100 embeds/min**. Every transcript upload must use **small batches + pacing under that RPM**, **heartbeat logs during 429 backoff**, and preferably **checkpoint-resume** so a stopped ingest continues instead of restarting. Full detail: Decision under **1.2** (*embed rate limits / seed reliability*).
 
 **Product sequence (locked — read this first for Auth / ephemeral timing):**
 
-1. **MVP (now / Priority 1)** — **Open access.** Main buddy (= test buddy `Buddy`, seeded with the Hormozi video) is available. Anyone lands on the site and chats **without login**. No Auth, no user-created buddies, no ephemeral cleanup in the MVP.
-2. **Next step after the MVP** (once the test buddy works) — Users **without an account** may create **session-based buddies**, upload a video, and chat with that knowledge. **Auth** sits in this same post-MVP phase so a user who **creates an account** can **keep** their buddy permanently. **Ephemeral cleanup** (definition locked below): if they never sign up, session buddy + all related data are **auto-deleted**. Not MVP scope — the follow-on step after M1.
+1. **MVP (Priority 1 — shipped)** — **Open access.** System buddy **`Buddy`** over the Hormozi corpus (`SEED_VIDEOS`). Anyone lands on the site and chats **without login**. No Auth, no user-created buddies, no ephemeral cleanup in the MVP.
+2. **Next step after the MVP** — Users **without an account** may create **session-based buddies**, upload a video, and chat with that knowledge. **Auth** sits in this same post-MVP phase so a user who **creates an account** can **keep** their buddy permanently. **Ephemeral cleanup** (definition locked below): if they never sign up, session buddy + all related data are **auto-deleted**. Not MVP scope — the follow-on step after M1.
 
 **Design constraint (forward compatibility):** Schema/`buddyId` in Priority 1 must already allow step 2 without a rewrite (`kind`, nullable `owner_id`, buddy-scoped chat, shared ingest, cascade deletes). Do not hard-wire “one buddy forever” into the data model; the MVP *surface* is a single system buddy.
 
 | Step | What | Effort |
 |------|------|--------|
-| **1.1 Neon + schema** | Project/branch, `pgvector`, tables `buddies`, `videos`, `chunks` (incl. embedding index, status fields). Env: `DATABASE_URL`, `GEMINI_API_KEY`. | ~0.5 day |
-| **1.2 Ingest library** | One pipeline in e.g. `lib/ingest/`: (1) normalize ID → (2) read transcript → (3) chunk + timestamps → (4) embed → (5) DB + status `ready`/`failed`. | ~1–1.5 days |
-| **1.3 Seed script** | `scripts/ingest.ts`: create system buddy, ingest **one** locked Hormozi seed video through the pipeline (see decision below). | ~0.5 day |
-| **1.4 Chat API** | `POST /api/chat`: multi-turn `{ message, previousInteractionId?, buddyId }` → embed latest → top-k chunks → Interactions API (`gemini-3.5-flash-lite`) + context → `{ answer, sources[], interactionId }`. | ~1 day |
-| **1.5 Chat UI** | Replace [app/page.tsx](app/page.tsx) with **shadcn**-based chat: load system buddy via **`GET /api/buddies/system`**, message history, answer + sources/timestamps. No editing; no hardcoded buddy ID. | ~0.5–1 day |
-| **1.6 Smoke test + deploy** | Manual smoke questions below → matching sources / honest “don’t know”; Vercel + Neon env; README start command. | ~0.5 day |
+| **1.1 Neon + schema** | Project/branch, `pgvector`, tables `buddies`, `videos`, `chunks` (incl. embedding index, status fields). Env: `DATABASE_URL`, `GEMINI_API_KEY`. | ~0.5 day ✅ |
+| **1.2 Ingest library** | One pipeline in e.g. `lib/ingest/`: (1) normalize ID → (2) read transcript → (3) chunk + timestamps → (4) embed → (5) DB + status `ready`/`failed`. | ~1–1.5 days ✅ |
+| **1.3 Seed script** | `scripts/ingest.ts`: create system buddy, ingest Hormozi **`SEED_VIDEOS`** corpus through the pipeline (see decision below). | ~0.5 day ✅ |
+| **1.4 Chat API** | `POST /api/chat` (SSE): multi-turn `{ message, previousInteractionId?, buddyId?, priorUserMessage?, priorChunkIds? }` → retrieve/reuse chunks → Interactions stream → events `sources` / `delta` / `done`. | ~1 day ✅ |
+| **1.5 Chat UI** | **shadcn**-based chat (`components/chat-panel.tsx`): load system buddy via **`GET /api/buddies/system`**, SSE streaming, sources/timestamps. No editing; no hardcoded buddy ID. | ~0.5–1 day ✅ |
+| **1.6 Smoke test + deploy** | Manual smoke + eval scripts; Vercel `fra1` + Neon `aws-eu-central-1`; README. | ~0.5 day ✅ |
 
 **Decisions (Priority 1)**
 
@@ -285,10 +287,10 @@ Goal: One fixed buddy, ask questions, answers with sources/timestamps. **Estimat
 
   | File | Action |
   |------|--------|
-  | `lib/search.ts` | **Create.** Buddy-scoped top-k by cosine distance. |
+  | `lib/search.ts` | **Shipped.** Base vector search plus diversify/expand, lexical recall, distance filters, follow-up reuse — see current file (`SEARCH_CANDIDATE_LIMIT=12`, `FINAL_HIT_LIMIT=6`). Sketch below is the early top-k core only. |
 
   ````ts
-  // lib/search.ts
+  // lib/search.ts (early sketch — see current file for full retrieval)
   import { sql } from "@/lib/db";
 
   export async function searchChunks(opts: {
@@ -296,7 +298,7 @@ Goal: One fixed buddy, ask questions, answers with sources/timestamps. **Estimat
     queryEmbedding: number[];
     limit?: number;
   }) {
-    const limit = opts.limit ?? 3; // MVP default top-k = 3
+    const limit = opts.limit ?? 12; // candidate pool; final CONTEXT capped at FINAL_HIT_LIMIT (6)
     const embedding = JSON.stringify(opts.queryEmbedding);
 
     return sql`
@@ -365,7 +367,7 @@ Goal: One fixed buddy, ask questions, answers with sources/timestamps. **Estimat
   *Phase 2 — Fetch or read transcript*
 
   ```ts
-  // MVP: read local JSON (ai-advisor shape)
+  // MVP: read local JSON (download-transcripts.py shape)
   async function loadTranscriptFromFile(path: string): Promise<Transcript> {
     const raw = JSON.parse(await readFile(path, "utf8"));
     return {
@@ -466,61 +468,72 @@ Goal: One fixed buddy, ask questions, answers with sources/timestamps. **Estimat
 
   **Observed (1.3 Hormozi seed):** Progress reached **192/210**, then 429 retries with sleeps **6s → 12s → 24s** and no mid-sleep logs → looked aborted; process later finished **210/210**, `status: ready`, exit **0**. Codify the table above so the next upload does not rediscover this the hard way.
 
-- **1.3 Seed script / system-buddy content — locked:** MVP seeds **exactly one** video for the system buddy — **13 Years Of Brutally Honest Business Advice in 90 Mins** (Alex Hormozi), YouTube ID **`KhFlD54nQrY`** (`https://www.youtube.com/watch?v=KhFlD54nQrY`): very dense collection spanning 13 years of business experience. Do **not** ingest additional Hormozi videos in Priority 1. (Replaces older placeholder ID `X6AR2RMB5tE` everywhere in this plan.)
+- **1.3 Seed script / system-buddy content — locked / shipped:** System buddy **`Buddy`** is seeded with the Hormozi corpus in **`SEED_VIDEOS`** (`scripts/ingest.ts`). Primary seed remains *13 Years Of Brutally Honest Business Advice in 90 Mins* (`KhFlD54nQrY`). Shorts stay out (too thin for RAG). Source of truth for IDs/titles: **`scripts/ingest.ts`**.
+
+  | # | Title (short) | YouTube ID |
+  |---|---------------|------------|
+  | 1 | 13 Years Of Brutally Honest Business Advice in 90 Mins | `KhFlD54nQrY` |
+  | 2 | The Best SALES TRAINING On The Internet | `NcD2t9qt-fM` |
+  | 3 | If I Wanted to Become a Millionaire In 2024… | `VBoRLJimVzc` |
+  | 4 | How to Sell Better than 99% Of People (4 HOUR ULTIMATE GUIDE) | `JE2_7elAcxM` |
+  | 5 | How to get SO rich you question the meaning of making money | `RdAKXJlMIZM` |
+  | 6 | watch this if you're tired of being broke | `YFA8AS5Cu2w` |
+  | 7 | Get RICH in the A.I. Revolution (2023) | `KYqEK_T_5M4` |
+  | 8 | How To Make More Money Than You Deserve (My 2027 Framework) | `pwZJcLZc3_Y` |
+  | 9 | It's Boring, But It Will Make You Rich | `rRI0iH-cpjg` |
+  | 10 | The Most Valuable Sales Training You'll Ever Watch | `oVPXgRs0IdI` |
+  | 11 | Unfortunately, Business Really Is This Simple | `oUmxbNB6BH0` |
+  | 12 | How to become rich with social media | `21flGkcZO3A` |
+  | 13 | If I Wanted to Make My First $100K in 2026… | `jfW6gL6hKhk` |
+  | 14 | How to Grow Your Business SO Fast in 2026… | `HxEQCHpZzHk` |
 
   **Decision (system buddy ID — locked):** Do **not** use an env var **`DEFAULT_BUDDY_ID`**, and do **not** hardcode a buddy UUID in client code. The seed script **inserts** the system buddy (`name: Buddy`, `kind: 'system'`) into Neon; the UUID lives **only in the DB**.
 
-  - **UI:** On start, call a slim **`GET`** API (e.g. `GET /api/buddies/system`) that runs the DB lookup and returns `{ id, name, icon, kind }` (or equivalent). **No buddy ID in the client bundle / hardcoded constants.**
-  - **Chat API:** Accept optional `buddyId` from the client (after that GET); if omitted, still resolve system buddy server-side via the same lookup helper. Keep `.env.example` / `.env.local` to **`DATABASE_URL`** + **`GEMINI_API_KEY` only**.
+  - **UI:** On start, call **`GET /api/buddies/system`** → `{ id, name, icon, kind }`. **No buddy ID in the client bundle.**
+  - **Chat API:** Accept optional `buddyId` from the client; if omitted, resolve system buddy server-side. Keep `.env.example` / `.env.local` to **`DATABASE_URL`** + **`GEMINI_API_KEY`** (+ optional `DATABASE_URL_DIRECT`).
 
-  **Decision (transcript acquisition — locked):** For the MVP seed, **reuse** the existing, proven Advisory script **`download_transcripts_colab.py`** at **`ai-advisor/scripts/download_transcripts_colab.py`**. It has already worked in practice — do **not** rewrite caption fetch for M1. Needs **`youtube-transcript-api`**; writes **JSON + TXT** with timestamped **segments**. Call for video ID **`KhFlD54nQrY`** with output target **`data/transcripts`** (in buddai). Better loader libs / live YouTube fetch for Priority 2 are **allowed later**, but **out of MVP**.
+  **Decision (transcript acquisition — locked):** Use **`scripts/download-transcripts.py`** (`bun run transcript:download`). Needs **`youtube-transcript-api`**; writes **JSON + TXT** with timestamped **segments** under **`data/transcripts`**.
 
   | Item | Detail |
   |------|--------|
-  | Script | [`../ai-advisor/scripts/download_transcripts_colab.py`](../ai-advisor/scripts/download_transcripts_colab.py) |
-  | Dependency | **`youtube-transcript-api`** (`pip install youtube-transcript-api`); stdlib: `json`, `re`, `pathlib` |
-  | Parameters | `video_ids` (IDs or URLs); `output_dir` (default `"transcripts"`); `languages` (default `["en"]`) |
+  | Script | [`scripts/download-transcripts.py`](./scripts/download-transcripts.py) (`bun run transcript:download`) |
+  | Dependency | **`youtube-transcript-api`** (`pip install -r requirements.txt`) |
+  | Parameters | video IDs or URLs as CLI args; `--output-dir` / `-o`; `--languages` / `-l` |
   | Output | **`{video_id}.json`** + **`{video_id}.txt`**. Ingest uses the **JSON**. |
   | JSON shape | `{ video_id, language, is_generated, segments: [{ text, start, duration }], text }` |
 
-  **Concrete seed step (before / as part of 1.3):**
+  **Concrete seed step:**
 
   ```bash
-  cd ../ai-advisor
-  pip install youtube-transcript-api
-  python -c "
-  from scripts.download_transcripts_colab import download_transcripts
-  download_transcripts(
-      video_ids=['KhFlD54nQrY'],
-      output_dir='../buddai/data/transcripts',
-      languages=['en'],
-  )
-  "
+  pip install -r requirements.txt
+  bun run transcript:download -- KhFlD54nQrY NcD2t9qt-fM # …or all SEED_VIDEOS IDs
+  bun run db:ingest
   ```
 
-  Expected: **`data/transcripts/KhFlD54nQrY.json`** (primary) + `.txt`. Point `scripts/ingest.ts` at the JSON. If the `scripts.` import fails, edit `video_ids` / `output_dir` in the script’s `__main__` and copy the JSON into `buddai/data/transcripts/`.
+  **System buddy identity — locked / open:** Display name is **`Buddy`** (`kind: system`). **Icon asset still open** for later user customization — MVP UI shows a **shadcn Avatar placeholder** whenever `buddies.icon` is null/empty (see 1.5).
 
-  **System buddy identity — locked / open:** Display name is **`Buddy`** (`kind: system`). **Icon asset still open** for later user customization — but MVP UI **must** show a **shadcn Avatar placeholder** whenever `buddies.icon` is null/empty (see 1.5).
+  **Retrieval (current):** See **1.4** — not a plain top-k; candidate pool + expand/diversify + final CONTEXT cap, with follow-up chunk reuse.
 
-  **Optional later seeds — expanded (Dayan, post-MVP-ship):** System buddy corpus now includes the original seed **plus** the long-form backlog videos below (same `Buddy` / buddy-scoped retrieval). Shorts like *“Why Do My Employees Leave?”* stay out (too thin for RAG).
-  1. *The Best Sales Training On The Internet* — `NcD2t9qt-fM` ✅ ingested
-  2. *If I Wanted to Become a Millionaire In 2024…* — `VBoRLJimVzc` ✅ ingested
-  3. *How to Sell Better than 99% Of People (4 HOUR ULTIMATE GUIDE)* — `JE2_7elAcxM` ✅ ingested
-  4. *“Why Do My Employees Leave?”* — skipped (Short / not dense enough)
+- **1.4 Chat API — shipped:** Route Handler for a **multi-turn** buddy chat with **SSE** streaming. **Embed / retrieve** (or **reuse prior chunks** on continuing follow-ups), then stream via the **Interactions API** (`@google/genai`) so follow-ups stay coherent.
 
-  **Retrieval:** With the larger corpus, chat top-k raised from **3 → 5** (plan allowed raise when answers feel thin). Context per turn = top-k chunk excerpts only (not whole transcripts).
+  **Model:** **`gemini-3.5-flash-lite`**, with fallback **`gemini-3.1-flash-lite`** on upstream pressure. Do **not** pin shut-down `gemini-2.0-flash`.
 
-- **1.4 Chat API:** Route Handler for a **multi-turn** buddy chat: answer + sources, with conversation continuity via Gemini. vs ai-advisor (`app/api/chat/route.ts`): advisor is **single-shot** (legacy `@google/generative-ai` + `generateContent`, whole transcript by keyword, no history). BuddAI: **embed the latest user message**, retrieve **top-k chunks** via pgvector, then call the **Interactions API** (`@google/genai`) so follow-ups stay coherent.
+  **API note:** **`@google/genai` → Interactions API** with **`stream: true`**, `store: true`, `previous_interaction_id`. Re-send `system_instruction` each turn (interaction-scoped).
 
-  **Model:** use **`gemini-3.5-flash-lite`** — same string as ai-advisor (`app/api/chat/route.ts`). Free-tier friendly, high-throughput. Still listed on the Interactions API supported-models table (Dec 2026). Upgrade path later: `gemini-4-hydrogen` / Neon / Carbon if needed. Do **not** pin shut-down `gemini-2.0-flash`.
+  **Decision (Interactions store + Neon analytics — locked):** Use Interactions **`store: true`** so Google keeps server-side conversation state for **`previous_interaction_id`** chaining. **Interactions is only the dialogue pipe — not our data warehouse.** Persist **every user input** in Neon (`chat_user_inputs`), independent of Gemini success/failure.
 
-  **API note:** Prefer **`@google/genai` → Interactions API** (`interactions.create`) for BuddAI multi-turn even with 3.5 Flash-Lite — `previous_interaction_id` still applies (model is supported; no special call pattern required vs Hydrogen). Advisor still uses legacy `@google/generative-ai` + `generateContent` (single-shot). Re-send `system_instruction` each turn (interaction-scoped).
+  **Decision (retrieval — current code in `lib/search.ts`):** Not a single top-k. Practical pipeline:
 
-  **Decision (Interactions store + Neon analytics — locked):** Use Interactions **`store: true`** (default) so Google keeps server-side conversation state for **`previous_interaction_id`** chaining. **Interactions is only the dialogue pipe — not our data warehouse.** In parallel, **persist every user input in Neon** (own table / event log), independent of the Gemini request succeeding or failing — for later analysis and product improvement. Optionally also log assistant answers / `interactionId` / buddyId for joinability; minimum locked requirement is **all user inputs**.
+  | Knob | Value |
+  |------|-------|
+  | Vector candidate pool | `SEARCH_CANDIDATE_LIMIT = 12` |
+  | Diversified seeds | `SEARCH_SEED_LIMIT = 4` |
+  | Final CONTEXT size | `FINAL_HIT_LIMIT = 6` |
+  | Distance filters | absolute max `0.5`; retrieval slack `0.08`; cross-video slack `0.03` |
+  | Also | Lexical `LIKE` recall merged into vector hits; neighbor expand around seeds |
+  | Follow-ups | `isContinuingFollowUp` → **reuse** prior `chunkId`s when client sends `priorChunkIds` |
 
-  **Decision (retrieval top-k — updated):** Started at **`k = 3`**; after multi-video Hormozi corpus expansion (Dayan), raised to **`k = 5`** (`opts.limit ?? 5`). Rationale: larger vector store → slightly wider context per turn without dumping full transcripts.
-
-  **Decision (open-chat abuse limits — locked):** MVP chat is **public (no Auth)** — the endpoint must **not** be unlimited. Ship **before public launch**: (1) **rate limit per IP** (starting point e.g. **max 10 messages / minute**); (2) **max message length** (starting point e.g. **2000 characters**). Exact numbers may be tuned at implement time; the decision itself is fixed. Return clear `429` / `400` responses; do not call Gemini when over limit. Apply on `POST /api/chat` (and any other public write paths if added).
+  **Decision (open-chat abuse limits — locked / shipped):** (1) **rate limit per IP** — **10 messages / 60s** (`lib/rate-limit.ts`); (2) **max message length** — **2000 characters**. Return clear `429` / `400`; do not call Gemini when over limit.
 
   **Google retention (background):** Free Tier **1 day**; Paid Tier **55 days**. Cross-visit restore is already out of MVP (reload = fresh chat). **In-tab expiry** (tab left open past Free-Tier TTL) uses the soft-restart decision below — not a hard error.
 
@@ -528,151 +541,28 @@ Goal: One fixed buddy, ask questions, answers with sources/timestamps. **Estimat
 
   **Decision (expired `previous_interaction_id` while tab still open — locked):** If the user leaves the tab open and Google’s stored interaction expires (Free Tier ≈ **1 day**), the next `interactions.create` with that id fails. **Do not** show a technical error or blank the composer. Instead: **silently start a new thread** (omit `previous_interaction_id` / clear client id, get a fresh `interactionId`), keep the composer usable, and show a short non-technical notice such as: *„Dein vorheriger Chat ist zu alt, wir fangen neu an.“* Prior Neon `chat_user_inputs` rows stay as-is (analytics). Optionally clear or visually separate old on-screen messages so the new thread is obvious — but never block input.
 
-  **Multi-turn design (MVP)**
+  **Multi-turn design (MVP — shipped)**
 
-  - **Within one page session only:** client keeps `previousInteractionId` + UI message list in memory for follow-ups; discard on unload/reload.
+  - **Within one page session only:** client keeps `previousInteractionId`, prior user message, prior chunk IDs, and UI message list in memory; discard on unload/reload.
   - **If Gemini rejects an expired previous id:** soft-restart (new thread + friendly banner); do not surface stack traces / raw API errors.
-  - **Retrieve on the latest user message only** — Gemini interaction chain = dialogue coherence within the tab; chunks = facts; Neon user-input log = analytics (survives reload and thread restart).
-  - Optional: tiny follow-ups (“and why?”) → prepend prior user question when embedding — nice-to-have.
-  - Sources are for **this turn’s** retrieval hits.
+  - **Retrieve** on new topics; **reuse prior chunks** when `isContinuingFollowUp(message)` and client sent `priorChunkIds`.
+  - Sources are for **this turn’s** CONTEXT hits (retrieved or reused).
 
-  **Flow**
+  **Flow (current)**
 
-  1. `POST` `{ message, previousInteractionId?, buddyId? }` — if `buddyId` omitted, **resolve system buddy from DB** (not env)
-  1b. **Enforce** max length + **per-IP rate limit** (reject before Neon/Gemini if over)
-  2. **Write user input to Neon** (always; do not rely on Gemini as storage)
-  3. Embed `message` → `searchChunks` (buddy-scoped, `ready`, HNSW / `<=>`, **k = 3**)
-  4. Build `system_instruction` with CONTEXT excerpts (only-from-context rules)
-  5. `interactions.create` with `store: true`, `model: "gemini-3.5-flash-lite"`, `input: message`, optional `previous_interaction_id`
-  6. Return `{ answer, sources[], interactionId }` — client saves `interactionId` for the next turn
+  1. `POST` `{ message, previousInteractionId?, buddyId?, priorUserMessage?, priorChunkIds? }` — if `buddyId` omitted, **resolve system buddy from DB**
+  1b. **Enforce** max length (2000) + **per-IP rate limit** (10 / 60s)
+  2. **Write user input to Neon** (always)
+  3. If continuing follow-up + prior chunk IDs → **reuse**; else embed (optionally enriched) → `retrieveContextChunks` (candidate 12 → final ≤ 6)
+  4. Build `system_instruction` with CONTEXT excerpts (`lib/chat.ts`)
+  5. Stream `interactions.create` (`store: true`, model + fallbacks, optional `previous_interaction_id`)
+  6. **SSE:** `sources` → `delta`* → `done` `{ interactionId, restarted? }` (or `error`)
 
-  **Current practice notes (MVP scope):** server-only Route Handler; `@google/genai` Interactions; embeddings **`gemini-embedding-001` @ 1536** matching `vector(1536)`; HNSW + cosine. Hybrid BM25/RRF and re-rankers stay **out of plan**.
+  **Current practice notes:** server-only Route Handler; `@google/genai` Interactions streaming; embeddings **`gemini-embedding-001` @ 1536**; HNSW + cosine. Full BM25/RRF re-rankers stay **out of plan** (light lexical `LIKE` recall is already in `lib/search.ts`).
 
-  **Sketch ↔ Flow alignment:** The example below matches the Flow steps above — **`chat_user_inputs` insert runs before embed/search** (step 2 before step 3). Older sketches that skipped Neon logging are obsolete.
+  **Source of truth:** [`app/api/chat/route.ts`](app/api/chat/route.ts), [`lib/chat.ts`](lib/chat.ts), [`lib/search.ts`](lib/search.ts) — older JSON-only sketches in this plan are obsolete.
 
-  **Example snippet** (illustrative only — not a source file)
-
-  ````ts
-  // app/api/chat/route.ts (sketch) — Interactions API + gemini-3.5-flash-lite (same as ai-advisor)
-  import { NextRequest, NextResponse } from "next/server";
-  import { GoogleGenAI } from "@google/genai"; // @google/genai >= 2.3 — not legacy @google/generative-ai
-  import { searchChunks } from "@/lib/search"; // plan 1.1 Step E
-  import { sql } from "@/lib/db";
-  // embedQuery: gemini-embedding-001, output_dimensionality 1536, L2-normalize (plan 1.2 phase 4)
-  // getSystemBuddyId: SELECT id FROM buddies WHERE kind = 'system' … — never DEFAULT_BUDDY_ID env
-
-  const ai = new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY! });
-  const CHAT_MODEL = "gemini-3.5-flash-lite"; // matches ai-advisor; Interactions + previous_interaction_id OK
-
-  async function getSystemBuddyId(): Promise<string> {
-    const rows = await sql`
-      SELECT id FROM buddies WHERE kind = 'system' ORDER BY created_at ASC LIMIT 1
-    `;
-    if (!rows[0]?.id) throw new Error("no system buddy — run seed (1.3)");
-    return String(rows[0].id);
-  }
-
-  export async function POST(req: NextRequest) {
-    try {
-      const body = await req.json();
-      const message = String(body.message ?? "").trim();
-      const previousInteractionId =
-        typeof body.previousInteractionId === "string"
-          ? body.previousInteractionId
-          : undefined;
-      if (!message) {
-        return NextResponse.json({ error: "message required" }, { status: 400 });
-      }
-      // Abuse limits (locked): max length ~2000 chars; rate limit ~10 msg/min per IP — tune at implement
-      if (message.length > 2000) {
-        return NextResponse.json({ error: "message too long" }, { status: 400 });
-      }
-      // await assertChatRateLimit(req); // 429 if over — implement before public launch
-
-      const buddyId =
-        typeof body.buddyId === "string" && body.buddyId
-          ? body.buddyId
-          : await getSystemBuddyId();
-
-      // Flow step 2 — ALWAYS persist user input to Neon BEFORE embed/search/Gemini
-      // (independent of Gemini success; warehouse ≠ Interactions store)
-      const logged = await sql`
-        INSERT INTO chat_user_inputs (buddy_id, message, previous_interaction_id)
-        VALUES (${buddyId}::uuid, ${message}, ${previousInteractionId ?? null})
-        RETURNING id
-      `;
-      const chatUserInputId = logged[0]?.id;
-
-      // Flow step 3 — retrieve from the *current* question only
-      const queryEmbedding = await embedQuery(message);
-      const hits = await searchChunks({ buddyId, queryEmbedding, limit: 3 }); // locked top-k = 3
-
-      // Avoid nested Markdown backticks in this plan snippet: build strings with + / join.
-      const context = hits
-        .map(
-          (h, i) =>
-            "[" +
-            (i + 1) +
-            "] (" +
-            h.source_video_id +
-            " @ " +
-            h.start_ms +
-            "ms)\n" +
-            h.content,
-        )
-        .join("\n\n");
-
-      const systemInstruction = [
-        "You are a buddy in an ongoing conversation.",
-        "Answer using the transcript CONTEXT below and prior turns for continuity.",
-        "If CONTEXT is not enough for a factual claim, say you don't know — do not invent.",
-        "Keep answers short. Paraphrase; do not dump raw captions.",
-        "",
-        "CONTEXT:",
-        context || "(no matching excerpts)",
-      ].join("\n");
-
-      // Flow steps 4–5 — multi-turn via Interactions API (GA default since 2026-06)
-      // Re-send system_instruction each turn — it is interaction-scoped, not inherited.
-      const interaction = await ai.interactions.create({
-        model: CHAT_MODEL,
-        input: message,
-        system_instruction: systemInstruction,
-        previous_interaction_id: previousInteractionId, // omit on first turn / after Google TTL
-        store: true, // dialogue pipe only; Neon already has the user input row
-      });
-
-      const answer = interaction.output_text; // helper on Interaction resource
-
-      // Optional joinability: attach Gemini interaction id to the Neon analytics row
-      if (chatUserInputId != null) {
-        await sql`
-          UPDATE chat_user_inputs
-          SET interaction_id = ${interaction.id}
-          WHERE id = ${chatUserInputId}
-        `;
-      }
-
-      return NextResponse.json({
-        answer,
-        interactionId: interaction.id, // client sends this back as previousInteractionId
-        sources: hits.map((h) => ({
-          source: h.source_video_id,
-          title: h.source_title,
-          startMs: h.start_ms,
-          endMs: h.end_ms,
-          excerpt: h.content.slice(0, 180),
-          distance: h.distance,
-        })),
-      });
-    } catch (e) {
-      console.error("Chat API error:", e);
-      return NextResponse.json({ error: "Failed to generate response" }, { status: 500 });
-    }
-  }
-  ````
-
-- **1.5 Chat UI — locked:** The entire Priority 1 chat surface is built with **[shadcn/ui](https://ui.shadcn.com/)** (**base-nova** style). Dayan: use shadcn primitives for message list, composer, and sources presentation.
+- **1.5 Chat UI — locked / shipped:** The chat surface is **[shadcn/ui](https://ui.shadcn.com/)** (**base-nova**) in [`components/chat-panel.tsx`](components/chat-panel.tsx) (SSE client, markdown answers, YouTube timestamp source links, starter prompts).
 
   **Decision (load buddy ID via GET — locked):** UI does **not** hardcode a buddy UUID and does **not** read it from env. On mount, call **`GET /api/buddies/system`** (slim Route Handler: shared `getSystemBuddyId` / `SELECT … WHERE kind = 'system'`). Use the returned `id` for subsequent `POST /api/chat` (`buddyId`). No buddy ID constants in client code.
 
@@ -682,21 +572,11 @@ Goal: One fixed buddy, ask questions, answers with sources/timestamps. **Estimat
 
   **What it is:** Official **shadcn/ui** components (copy-paste via CLI into `components/ui`). Style preset: **base-nova** (Base UI primitives + Tailwind).
 
-  **Install / registry (when implementing 1.5):**
-  1. Ensure Tailwind + `@/*` alias (already true for this Next scaffold).
-  2. `bunx shadcn@latest init` → creates `components.json`, `lib/utils` (`cn`), theme CSS variables.
-  3. Add components: `bunx shadcn@latest add button textarea card avatar separator skeleton alert badge` (and `input` if needed).
-  4. Import from `@/components/ui/...`.
+  **Install / registry (done):** `components.json`, `lib/utils`, and `components/ui/*` are in the repo. Add more via `bunx shadcn@latest add …` as needed.
 
-  **Stack fit:** Compatible with **Next.js App Router** and **Tailwind** (project: Next **16.4.x**, Tailwind **4.x**, React 19, bun). Same path as official shadcn Next + Tailwind v4 install; peers as copied by the CLI (`class-variance-authority`, `@base-ui/react`, etc.).
+  **Stack fit:** Next **16.4.x**, Tailwind **4.x**, React 19, bun; peers include `class-variance-authority`, `@base-ui/react`.
 
-  **Chat coverage:** No dedicated “Chat” block — compose the UI from primitives:
-  - Message list → native scroll + `Card` / bubbles (+ `Avatar` for Buddy)
-  - Input → `Textarea` or `Input` + `Button`
-  - Sources / timestamps → `Badge`, `Card`, `Separator` (and `Skeleton`/`Alert` for loading/errors)
-  That is enough for MVP; message layout is app code on top of shadcn.
-
-- **1.6 Smoke test + deploy — locked (manual start set):** After seed + chat work locally, run these **three manual** questions against the system buddy (Hormozi seed `KhFlD54nQrY`). Not automated tests — a checklist for humans before / after deploy.
+- **1.6 Smoke test + deploy — locked / shipped:** Manual checklist against the system buddy / Hormozi corpus, plus scripts `eval:retrieval` and `eval:chat-followup`.
 
   | # | Intent | Example question (DE/EN ok) | Pass criteria |
   |---|--------|----------------------------|---------------|
@@ -713,7 +593,7 @@ Goal: One fixed buddy, ask questions, answers with sources/timestamps. **Estimat
   | Vercel region | **fra1** (Frankfurt) — set in `vercel.json` |
   | Neon region | **aws-eu-central-1** (Frankfurt) — project `empty-haze-68319820` |
 
-**Priority 1 outcome:** User opens the app, sees a fixed buddy, holds a **continuous** chat (follow-ups allowed), and gets paraphrased answers with sources for each turn.
+**Priority 1 outcome (achieved):** User opens the app, sees a fixed buddy, holds a **continuous** chat (follow-ups allowed), and gets streamed paraphrased answers with sources for each turn.
 
 ---
 
@@ -745,7 +625,7 @@ See **Product sequence** under Priority 1 (single source of truth for timing).
 | **Ephemeral cleanup** | TTL/cron (or equivalent): delete session buddies **without** account — cascade videos, chunks, chat_user_inputs / chat history for that buddy. Account holders: **no** auto-delete. | ~0.5–1 day |
 | **Own buddies + videos** | Create-buddy + video submit/ingest for session (and later owned) buddies. | (see Priority 2 table) |
 
-**Decision (Auth timing — locked):** (1) MVP = open site, chat with test buddy `Buddy` + Hormozi seed — **zero Auth**, no user buddies. (2) **Right after MVP**, session buddies + video + **ephemeral cleanup**; **Auth** so signing up **keeps** the buddy — post-MVP next phase, not MVP, not deferred indefinitely.
+**Decision (Auth timing — locked):** (1) MVP = open site, chat with system buddy `Buddy` + Hormozi corpus — **zero Auth**, no user buddies. (2) **Right after MVP**, session buddies + video + **ephemeral cleanup**; **Auth** so signing up **keeps** the buddy — post-MVP next phase, not MVP, not deferred indefinitely.
 
 **Post-MVP outcome:** Try a personal buddy without an account; sign up to keep it; otherwise the session buddy and its data disappear.
 
@@ -761,20 +641,22 @@ See **Product sequence** under Priority 1 (single source of truth for timing).
 
 Canonical order is the **Product sequence** block at the top of Priority 1. Short form:
 
-1. **M1 – MVP** (Priority 1) — open access; test buddy `Buddy` + Hormozi seed; chat without login  
+1. **M1 – MVP** (Priority 1) — **done**; open access; system buddy `Buddy` + Hormozi corpus; chat without login  
 2. **M2 – After MVP** — session buddies + video + **ephemeral cleanup**; **Auth** to keep a buddy permanently  
 
-Rough total: M1 alone is the MVP release; M2 follows once the test buddy works.
+Rough total: M1 is shipped; M2 is the next release track.
 
 ## Deliberately out of plan (MVP)
 
 Agents, icon upload, playlists, re-ranker, synchronous transcript loads inside `/api/chat`. **Auth**, **user-created buddies**, and **ephemeral cleanup** — out of **MVP**; they are the **next** phase after the test buddy works (see Product sequence).
 
-## Important files (new / change)
+## Important files (current)
 
-- Schema/migration + `.env.example`
-- `lib/ingest/*`, `lib/db.ts`, `lib/embed.ts`, `lib/chat.ts`
-- `scripts/ingest.ts`
-- `app/api/chat/route.ts`, `app/api/buddies/system/route.ts` (GET system buddy; later `buddies`/`videos` CRUD)
-- `app/page.tsx` (+ buddy/video views in Priority 2 if needed)
-- [BuddAI_Overview.md](BuddAI_Overview.md) — update briefly if implementation diverges
+- `db/schema.sql`, `scripts/db-migrate.ts`, `.env.example`
+- `lib/ingest/*`, `lib/db.ts`, `lib/embed.ts`, `lib/chat.ts`, `lib/search.ts`, `lib/rate-limit.ts`, `lib/buddies.ts`
+- `scripts/ingest.ts`, `scripts/download-transcripts.py`, `scripts/count-chunks.ts`
+- `scripts/eval-retrieval.ts`, `scripts/eval-chat-followup.ts`
+- `app/api/chat/route.ts`, `app/api/buddies/system/route.ts`
+- `app/page.tsx`, `components/chat-panel.tsx`, `components/ui/*`
+- `vercel.json` (`fra1`)
+- [BuddAI_Overview.md](BuddAI_Overview.md), [README.md](README.md)

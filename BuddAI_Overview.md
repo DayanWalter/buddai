@@ -2,7 +2,7 @@
 
 A clear summary of the **BuddAI** project (workspace `buddai`): the idea, the shared ingest pipeline, architecture, building blocks, and typical usage.
 
-**Detail / implementation source of truth:** [BuddAI_MVP_Plan.md](BuddAI_MVP_Plan.md) — locked decisions, SQL/API sketches, Priority 1 steps. Prefer the plan when anything conflicts with this overview.
+**Detail / implementation history:** [BuddAI_MVP_Plan.md](BuddAI_MVP_Plan.md) — locked decisions, schema notes, Priority 1 steps (shipped). Prefer **code + this overview** for current behavior; use the plan for rationale and post-MVP scope.
 
 ---
 
@@ -22,22 +22,13 @@ Source (file or URL)
 
 ### Pipeline phases
 
-Exactly in this order:
+Exactly in this order (`lib/ingest/`):
 
-1. **Normalize ID**  
-   Derive a stable video/source ID from the link or file.
-
-2. **Fetch or read transcript**  
-   Either load the transcript from the video source or read an existing file.
-
-3. **Chunk**  
-   Split the transcript into meaningful sections; keep timestamps (start/end).
-
-4. **Embed**  
-   Turn each chunk into a vector (for similarity search).
-
-5. **Write to the database and set status**  
-   Store the chunks; set the source to `ready`, or to `failed` on error.
+1. **Normalize ID** — Derive a stable video/source ID from the link or file.
+2. **Fetch or read transcript** — Load JSON from `data/transcripts/` (MVP) or later from a URL loader.
+3. **Chunk** — Split into sections (~600 chars, ~80 overlap); keep timestamps (start/end).
+4. **Embed** — `gemini-embedding-001` @ 1536, L2-normalize; batched + paced for Free-Tier RPM.
+5. **Write to the database and set status** — Store chunks; set the source to `ready`, or to `failed` on error.
 
 During processing the status moves `pending` → `processing` → `ready` or `failed`. Chat only uses sources with status **ready**.
 
@@ -52,9 +43,9 @@ A buddy is:
 > **Persona** (name, icon, optional style)  
 > **plus a scoped knowledge base** (only the videos/transcripts that belong to this buddy)
 
-Answers are written **short and clearly**, but stay close to the transcript; underneath, **sources** (source + timestamp) appear so you can verify them.
+Answers stay close to the transcript; underneath, **sources** (video + timestamp) appear so you can verify them. Chat streams over **SSE**.
 
-**MVP:** one system buddy named **`Buddy`**, seeded with Alex Hormozi’s *13 Years Of Brutally Honest Business Advice in 90 Mins* (`KhFlD54nQrY`). Open site — **no login**.
+**Shipped MVP:** one system buddy named **`Buddy`**, seeded with a multi-video Alex Hormozi corpus (see `scripts/ingest.ts` / `SEED_VIDEOS`). Open site — **no login**.
 
 **After MVP:** users can create **session-based buddies**, add a video, and chat; **ephemeral cleanup** deletes that data if they never create an account. **Auth** is the follow-on so signing up **keeps** the buddy permanently. System buddies stay seed/code-only (not fed via the public UI).
 
@@ -67,7 +58,7 @@ Two flows, clearly separated:
 ### Ingest knowledge
 
 See above — the **shared ingest pipeline**.  
-MVP: entry via script/seed.  
+MVP entry: CLI (`bun run transcript:download`, `bun run db:ingest`).  
 After MVP: entry via web UI (background job when wired, not blocking the chat).
 
 ### Answer questions
@@ -76,24 +67,25 @@ After MVP: entry via web UI (background job when wired, not blocking the chat).
 Question in chat
         ↓
   Find matching chunks for the active buddy
+  (or reuse prior chunks on continuing follow-ups)
         ↓
-  AI answers only from those chunks
+  AI answers only from those chunks (SSE stream)
         ↓
   Show answer + sources
 ```
 
-### System architecture (MVP)
+### System architecture (shipped)
 
 ```mermaid
 flowchart TB
   subgraph client ["Frontend — Browser"]
-    UI["Next.js App Router pages<br/>app/page.tsx + shadcn components<br/>Chat UI only — no secrets, no buddy UUID hardcoded"]
+    UI["Next.js App Router<br/>app/page.tsx + ChatPanel + shadcn<br/>no secrets, no buddy UUID hardcoded"]
   end
 
   subgraph edge ["Backend — same Next.js app server-side"]
     GET["GET /api/buddies/system"]
-    POST["POST /api/chat"]
-    LIB["lib/: db, search, embed, ingest<br/>scripts/: migrate, ingest seed CLI"]
+    POST["POST /api/chat · SSE"]
+    LIB["lib/: db, search, embed, chat, rate-limit, ingest<br/>scripts/: migrate, ingest, download, eval"]
   end
 
   subgraph data ["Database"]
@@ -102,27 +94,29 @@ flowchart TB
 
   subgraph external ["External APIs"]
     GEM_E["Gemini Embeddings<br/>gemini-embedding-001 @ 1536"]
-    GEM_C["Gemini Interactions<br/>gemini-3.5-flash-lite · store true"]
+    GEM_C["Gemini Interactions<br/>gemini-3.5-flash-lite · store true · stream"]
   end
 
   UI -->|"HTTP JSON"| GET
-  UI -->|"HTTP JSON · message · previousInteractionId · buddyId"| POST
+  UI -->|"SSE · message · previousInteractionId · buddyId · priorChunkIds"| POST
   GET --> LIB
   POST --> LIB
   LIB -->|"SQL"| NEON
   LIB -->|"embed query / chunks"| GEM_E
-  LIB -->|"answer + previous_interaction_id"| GEM_C
+  LIB -->|"stream + previous_interaction_id"| GEM_C
 ```
 
-**Read as:** Browser hosts the **shadcn** chat UI. Every chat/buddy call is an **HTTP hop** into **Next.js Route Handlers** (the backend boundary — same deployment, server-only code). Persistence is **Neon Postgres with pgvector**; **Gemini** is called only from the server for embeddings and Interactions chat.
+**Read as:** Browser hosts the **shadcn** chat UI. Chat/buddy calls hit **Next.js Route Handlers**. Persistence is **Neon Postgres with pgvector**; **Gemini** is called only from the server for embeddings and Interactions chat.
 
 ### Locked stack (summary)
 
-- **Next.js 16** App Router (workspace `buddai`), React 19, Tailwind 4, bun
-- **Neon Postgres + pgvector** — `vector(1536)`, HNSW + cosine; tables include `buddies`, `videos`, `chunks`, `chat_user_inputs`
-- **Gemini** server-side: embeddings `gemini-embedding-001` @ 1536; chat `gemini-3.5-flash-lite` via Interactions API (`store: true`)
-- **shadcn/ui** (base-nova) in the browser for the chat UI
-- Deploy e.g. via **Vercel** (align Neon region with Vercel region)
+- **Next.js 16** App Router, React 19, Tailwind 4, bun
+- **Neon Postgres + pgvector** — `vector(1536)`, HNSW + cosine; tables `buddies`, `videos`, `chunks`, `chat_user_inputs`
+- **Gemini** server-side: embeddings `gemini-embedding-001` @ 1536; chat `gemini-3.5-flash-lite` (fallback `gemini-3.1-flash-lite`) via Interactions (`store: true`, streaming)
+- **Retrieval:** candidate pool 12 → diversify/expand → **final CONTEXT ≤ 6** chunks; continuing follow-ups can **reuse** prior chunk IDs
+- **Abuse limits:** 10 messages / 60s / IP; max message length 2000
+- **shadcn/ui** (base-nova) for the chat UI
+- Deploy: **Vercel `fra1`** + Neon **`aws-eu-central-1`**
 
 ---
 
@@ -130,52 +124,43 @@ flowchart TB
 
 | Component | Role |
 |-----------|------|
-| **Chat UI** | Ask questions, see answers and sources (shadcn); load system buddy via `GET /api/buddies/system` |
-| **Chat API** | Rate limits + max length; log user input to Neon; search chunks; Gemini answer |
+| **Chat UI** (`components/chat-panel.tsx`) | Ask questions, stream answers, show sources; load buddy via `GET /api/buddies/system` |
+| **Chat API** (`POST /api/chat`) | Rate limit + max length; log user input; retrieve or reuse chunks; SSE (`sources` → `delta`* → `done`) |
 | **Buddies** | Persona + ownership of the knowledge (`kind`, nullable `owner_id`) |
 | **Videos / sources** | Links or files including processing status |
 | **Chunks** | Text sections with timestamp and vector |
-| **Ingest** | The shared pipeline (script or later job) |
-| **System buddies** | Fixed examples, code/seed only (MVP: `Buddy`) |
+| **Ingest** | Shared pipeline (`lib/ingest/*`); CLI seed in `scripts/ingest.ts` |
+| **System buddy** | Fixed seed: **`Buddy`** + Hormozi corpus |
 | **User / session buddies** | After MVP: creatable without account; kept only with Auth |
 
-Planned data model (lean): `buddies`, `videos` (with status), `chunks` (with embedding and times), `chat_user_inputs` (analytics). Chat always filters by the active buddy and `ready` videos.
+Data model: `buddies`, `videos` (with status), `chunks` (embedding + times), `chat_user_inputs` (analytics). Chat always filters by the active buddy and `ready` videos.
 
 ---
 
 ## Typical use cases
 
-1. **Ask about knowledge from videos**  
-   “How does the expert explain topic X?” → answer from matching transcript sections including timestamps.
-
-2. **Use the example buddy (MVP)**  
-   Open the site, chat with **`Buddy`** (Hormozi seed); change nothing.
-
-3. **Feed a personal buddy with videos** (after MVP)  
-   Session buddy + video → pipeline → ask; sign up to keep, or ephemeral cleanup removes it.
-
-4. **Keep a buddy** (after MVP, with Auth)  
-   Account keeps the buddy; without an account the session buddy is deleted.
+1. **Ask about knowledge from videos** — answer from matching transcript sections including timestamps.
+2. **Use the system buddy** — open the site, chat with **`Buddy`** over the Hormozi corpus.
+3. **Feed a personal buddy with videos** (after MVP) — session buddy + video → pipeline → ask; sign up to keep, or ephemeral cleanup removes it.
+4. **Keep a buddy** (after MVP, with Auth) — account keeps the buddy; without an account the session buddy is deleted.
 
 ---
 
 ## Delivery phases
 
-Aligned with [BuddAI_MVP_Plan.md](BuddAI_MVP_Plan.md):
-
-### Priority 1 – MVP (open access)
+### Priority 1 – MVP (shipped)
 
 - One fixed system buddy **`Buddy`** (not editable)
-- Knowledge via script/seed (Hormozi `KhFlD54nQrY`) through the ingest pipeline
-- Chat: question → chunks → answer with sources; no login
-- **Execution rule (P1 only):** one **git commit per step** (1.1 → 1.6); do **not** bundle steps
+- Knowledge via script/seed through the ingest pipeline (multi-video Hormozi corpus)
+- Chat: question → chunks → streamed answer with sources; no login
+- Eval harnesses: `eval:retrieval`, `eval:chat-followup`
 
 ### After MVP – Session buddies, video UI, ephemeral cleanup, Auth
 
 - Create session buddies + submit video (same ingest pipeline; job runner when wired)
 - Status visible in the UI
 - **Ephemeral cleanup:** no account → session buddy + related data auto-deleted
-- **Auth:** so users can **keep** their buddies permanently (IdP chosen when that phase starts)
+- **Auth:** so users can **keep** their buddies permanently
 
 ---
 
@@ -192,7 +177,7 @@ Aligned with [BuddAI_MVP_Plan.md](BuddAI_MVP_Plan.md):
 
 ## Current code status
 
-The repo currently has mainly the **Next.js scaffold**. Chat, database, and ingest are built next per [BuddAI_MVP_Plan.md](BuddAI_MVP_Plan.md) (Priority 1 decisions locked).
+**Priority 1 is implemented and deployed.** Schema, ingest, chat SSE, system-buddy UI, rate limits, multi-video seed, and eval scripts are in the repo. Next work is **post-MVP** (session buddies, video UI, ephemeral cleanup, Auth) — see [BuddAI_MVP_Plan.md](BuddAI_MVP_Plan.md).
 
 ---
 
@@ -200,5 +185,5 @@ The repo currently has mainly the **Next.js scaffold**. Chat, database, and inge
 
 **BuddAI** = chat with a buddy whose knowledge comes from transcripts.  
 **One** ingest pipeline for every source: normalize → transcript → chunk → embed → store + status.  
-Then: ask, find matching chunks, answer clearly, show sources.  
-**MVP:** one open system buddy; **after that:** session buddies + video UI + ephemeral cleanup, then Auth to retain.
+Then: ask, find matching chunks (or reuse on follow-ups), answer clearly, show sources.  
+**MVP (shipped):** one open system buddy over a Hormozi corpus; **after that:** session buddies + video UI + ephemeral cleanup, then Auth to retain.
