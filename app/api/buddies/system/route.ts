@@ -1,7 +1,10 @@
-import { NextResponse } from "next/server";
+import { connection, NextResponse } from "next/server";
 import { getSystemBuddy } from "@/lib/buddies";
 
 export async function GET() {
+  // Opt out of Cache Components prerender — Neon fetch must wait for a real request.
+  await connection();
+
   try {
     const buddy = await getSystemBuddy();
     return NextResponse.json(buddy);
