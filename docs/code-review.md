@@ -5,14 +5,22 @@
 **Date (third pass):** 2026-12-08  
 **Scope:** entire repository (`app/`, `components/`, `lib/`, `db/`, `scripts/`)  
 **Base commit:** `c945a8d`  
-**Reviewer (initial review):** AI-Code-Review  
-**Second pass / comments & additions:** Auto (Cursor Agent) — verified findings CR-01–CR-24 against the current code; added nuances, severity corrections, and new findings CR-25–CR-30.  
-**Third pass:** Cursor Agent — re-read the code behind CR-01–CR-30. Second pass holds, except the runtime story in **CR-26** and the “soft restart works” note in section 3. Added CR-31–CR-32.
+
+| Pass | Tool | Model |
+|------|------|--------|
+| Initial review | OpenCode | DeepSeek v4.1 Flash |
+| Second pass | Grok Build | Auto |
+| Third pass | Grok Build | Grok 4.7 Extra High Fast |
+
+**Initial review (OpenCode, DeepSeek v4.1 Flash):** findings CR-01–CR-24.  
+**Second pass (Grok Build, Auto):** verified CR-01–CR-24 against the current code; added nuances, severity corrections, and new findings CR-25–CR-30.  
+**Third pass (Grok Build, Grok 4.7 Extra High Fast):** re-read the code behind CR-01–CR-30. Second pass holds, except the runtime story in **CR-26** and the “soft restart works” note in section 3. Added CR-31–CR-32.
 
 > **How to read this doc:** Sections and findings from the initial review are preserved.
-> Blocks labeled **`Second pass (Auto)`** are follow-up comments (confirm /
-> contradict / nuance). **Section 2b** contains only new findings from the second pass.
-> Blocks labeled **`Third pass`** correct or extend the second pass.
+> Blocks labeled **`Second pass (Auto)`** are follow-up comments from Grok Build
+> Auto (confirm / contradict / nuance). **Section 2b** contains only new findings
+> from that pass. Blocks labeled **`Third pass`** are from Grok Build with
+> Grok 4.7 Extra High Fast and correct or extend the second pass.
 > **Section 2c** is the third-pass contradiction plus new findings.
 
 ---
