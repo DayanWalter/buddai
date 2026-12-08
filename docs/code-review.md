@@ -2,14 +2,18 @@
 
 **Date (initial review):** 2026-12-08  
 **Date (second pass):** 2026-12-08  
+**Date (third pass):** 2026-12-08  
 **Scope:** entire repository (`app/`, `components/`, `lib/`, `db/`, `scripts/`)  
 **Base commit:** `c945a8d`  
 **Reviewer (initial review):** AI-Code-Review  
-**Second pass / comments & additions:** Auto (Cursor Agent) — verified findings CR-01–CR-24 against the current code; added nuances, severity corrections, and new findings CR-25–CR-30.
+**Second pass / comments & additions:** Auto (Cursor Agent) — verified findings CR-01–CR-24 against the current code; added nuances, severity corrections, and new findings CR-25–CR-30.  
+**Third pass:** Cursor Agent — re-read the code behind CR-01–CR-30. Second pass holds, except the runtime story in **CR-26** and the “soft restart works” note in section 3. Added CR-31–CR-32.
 
 > **How to read this doc:** Sections and findings from the initial review are preserved.
 > Blocks labeled **`Second pass (Auto)`** are follow-up comments (confirm /
 > contradict / nuance). **Section 2b** contains only new findings from the second pass.
+> Blocks labeled **`Third pass`** correct or extend the second pass.
+> **Section 2c** is the third-pass contradiction plus new findings.
 
 ---
 
@@ -25,6 +29,14 @@ Build, TypeScript (strict), and ESLint all pass. The issues found are therefore 
 > XFF spoofing; **CR-07** underestimates the shared embed retry budget (~270 s);
 > **CR-15** only partially. Also missing: auth/ops topics (arbitrary `buddyId`,
 > over-broad soft restart, no disconnect cancel) — see CR-25–CR-30.
+
+> **Third pass:** Agree with that verdict on CR-01–CR-25 and CR-27–CR-30.
+> **CR-26 is the exception:** `isExpiredInteractionError` is too broad as a
+> function, but it does not run on the create path, so it does not cause the
+> soft restart the second pass describes. The live bug is the opposite
+> (**CR-31**): expired threads are relabeled “high demand” and never restart.
+> Section 3’s “soft restart matches the plan” describes the intent, not the
+> current control flow.
 
 ### Tooling status
 
@@ -67,11 +79,13 @@ Build, TypeScript (strict), and ESLint all pass. The issues found are therefore 
 | CR-23 | 🟡 Low | `.txt` transcript loader effectively dead, repo bloat | `lib/ingest/transcript.ts`, `data/` | ⚠️ partial |
 | CR-24 | 🟡 Low | Model IDs are not validated | `lib/chat.ts`, `lib/embed.ts` | ✅ confirmed |
 | **CR-25** | **🔴 High** | **Arbitrary `buddyId` without auth/ownership** | `app/api/chat/route.ts` | **new (Auto)** |
-| **CR-26** | **🟠 Medium** | **`isExpiredInteractionError` too broad** | `lib/chat.ts` | **new (Auto)** |
+| **CR-26** | **🟠 Medium** | **`isExpiredInteractionError` too broad** | `lib/chat.ts` | **new (Auto)** · **third pass: ❌ runtime contradicted → CR-31** |
 | **CR-27** | **🟠 Medium** | **Embed retry budget on the chat path (~270 s)** | `lib/embed.ts` | **new (Auto)** |
 | **CR-28** | **🟠 Medium** | **No server cancel on client disconnect** | `app/api/chat/route.ts` | **new (Auto)** |
 | **CR-29** | **🟡 Low** | **Rate limit consumed before body validation** | `app/api/chat/route.ts` | **new (Auto)** |
 | **CR-30** | **🟡 Low** | **Unindexed lexical `LIKE` scans** | `lib/search.ts` | **new (Auto)** |
+| **CR-31** | **🟠 Medium** | **Soft restart unreachable; non-429 errors relabeled “high demand”** | `lib/chat.ts` | **new (third pass)** |
+| **CR-32** | **🟡 Low** | **Analytics UPDATE after a finished answer wipes it** | `app/api/chat/route.ts`, `components/chat-panel.tsx` | **new (third pass)** |
 
 ---
 
@@ -135,6 +149,13 @@ New eval cases with `priorChunkIds` set:
 > Independently reproduced: LTV/CAC/SaaS/AI → `true`, longer new question → `false`.
 > Recommendation (anaphora/acks instead of blanket word count) is sound; a content-term
 > diff against the previous topic is also useful.
+
+> **Third pass:** ✅ **confirmed**, including German. Re-ran `isContinuingFollowUp`:
+> `"Was ist LTV?"` / `"Was ist CAC?"` → `true` (3 words, ≤ 24 chars) even though
+> `queryTerms` already sees `ltv` / `cac`. The content-term check at lines 104–110
+> never runs for these. Related: when reuse misses (`getChunksByIds` empty),
+> `enrichWithPriorUser: continuing` still prepends the previous user text, so a
+> short topic switch can pollute the embed even without chunk reuse.
 
 ---
 
@@ -239,6 +260,14 @@ If switching after partial output is desired, the client needs an explicit
 > “high demand” / 429 / 503 in the message — then `continue` after deltas already
 > sent. The “mid-stream errors throw” comment is misleading: they throw from the
 > consumer but are caught in the fallback loop.
+
+> **Third pass:** ✅ **confirmed**, with a narrower target. `withTransientRetry`
+> wraps only `interactions.create()` (before any `onDelta`), so the same-model
+> retry does **not** duplicate text. Duplication is the `for (const model of models)`
+> `continue` after `consumeInteractionStream` has already called `onDelta`.
+> A non-transient mid-stream error still throws out of the loop and does not
+> duplicate. See also **CR-31**: create-time failures are rewritten to status 503
+> before this check.
 
 ---
 
@@ -430,6 +459,11 @@ with length ≥ 3 when pinning and treat acronyms separately.
 > `finalizeContextHits` / `hitMatchesQueryTerms` is. UI starter prompts with “AI”
 > make this reachable in normal use.
 
+> **Third pass:** ✅ **confirmed**. Same `includes` pin applies to any short kept
+> token, not only acronyms. `not` is not a stopword and matches `another` /
+> `note`; `use` matches `user`. Length ≥ 5 terms are the ones that also enter
+> the SQL `LIKE` path (CR-30).
+
 ---
 
 ### CR-10 🟠 Lexical recall not multilingual
@@ -458,6 +492,15 @@ queryText.match(/[\p{L}\p{N}]+/gu)
 > **Second pass (Auto):** ✅ **confirmed**. German umlauts are intentional — mainly
 > other languages break. Vector retrieval (Gemini) stays multilingual; only the
 > lexical half degrades. Stopwords/follow-up patterns are mostly English (+ a few DE acks).
+
+> **Third pass:** ✅ **confirmed**, and the stopword gap is sharper than the
+> character class. `QUERY_STOPWORDS` is English. Re-ran `queryTerms` on
+> `"Was ist der Engpass in meinem Geschäft?"` →
+> `["ist","der","engpass","meinem","geschäft"]` (`was` is dropped only because
+> English “was” is listed). `ist` / `der` substring-pin (`list`, `order`, …).
+> Tokens with length ≥ 5 (`meinem`, `nicht`, `haben`) also enter
+> `searchChunksByTerms` and can be injected at distance 0.2. Vector search still
+> carries the query. Umlauts themselves are already in the regex.
 
 ---
 
@@ -897,6 +940,25 @@ message patterns). Handle model-not-found separately and log clearly.
 
 > **Second pass (Auto):** new · closely related to the soft-restart idea (section 3).
 
+> **Third pass:** ❌ **runtime claim contradicted.** The helper is too broad in
+> isolation, but create-time errors never reach it. `withTransientRetry`
+> (`lib/chat.ts:167-174`) turns every non-429 failure — including HTTP 404 —
+> into `ChatUpstreamError` status **503** and the text “high demand”. Status 503
+> makes `isTransientGeminiError` true, so the model loop **does** try the
+> fallback (CR-26 says it does not). The outer catch then returns immediately:
+>
+> ```ts
+> if (err instanceof ChatUpstreamError) throw err; // lib/chat.ts:291
+> if (!isExpiredInteractionError(err)) throw err;  // never reached
+> ```
+>
+> Stream `error` events are also `ChatUpstreamError` (status 502) and take the
+> same early return. Dropping the `instanceof` line would still not restart:
+> the original “not found” / “expired” text was already replaced.
+> A model 404 is therefore **not** misread as an expired chat. It is misread as
+> capacity, and the fallback model is tried. The user-visible bug is **CR-31**.
+> Narrowing this helper is only useful after CR-31 preserves the original error.
+
 ---
 
 ### CR-27 🟠 Embed retry budget on the chat path (~270 s)
@@ -980,6 +1042,99 @@ lexical.
 
 ---
 
+## 2c. Third pass — contradiction and new findings
+
+> Re-read of the current code. CR-01–CR-25 and CR-27–CR-30 stand.
+> One second-pass runtime claim does not.
+
+### CR-26 — what is wrong
+
+The second pass says any HTTP 404 / “not found” triggers a soft restart, and that
+a model 404 is **not** tried as the next model but is misread as “chat too old”.
+
+What the code does instead (`lib/chat.ts`):
+
+1. `withTransientRetry` catches **every** `interactions.create()` failure. Only an
+   original status 429 stays 429. Everything else is rethrown as
+   `ChatUpstreamError` with status **503** and message
+   `Buddy is busy right now (… high demand)`.
+2. That status 503 is transient, so the model loop **continues** onto
+   `CHAT_MODEL_FALLBACKS` with the same `previous_interaction_id`.
+3. When both models fail, the error is a `ChatUpstreamError`. The outer catch
+   rethrows those **before** `isExpiredInteractionError` (line 291).
+4. The helper would also not match the rewritten error: status is 503, and the
+   original “not found” / “expired” text is gone.
+
+So the heuristic is too broad **as a function** (that part of CR-26 is true) and
+**dead on the create path** (the impact paragraph is not). Stream `error` events
+are `ChatUpstreamError` status 502 and hit the same early return. The client
+notice for “previous chat is too old” never arrives from these failures.
+
+### CR-31 🟠 Soft restart unreachable; non-429 errors relabeled “high demand”
+
+**File:** `lib/chat.ts:167-174`, `:269-294`
+
+**Impact**
+An expired `previous_interaction_id` does not open a fresh thread. The user sees
+a hard “high demand” error, and the client drops the assistant bubble (CR-15).
+A bad model id is not diagnosed as config (CR-24): it is treated as capacity, the
+fallback model is tried (useful only if that id is valid), and if both fail the
+cause is hidden. Same masking for 400/401 from `create()`.
+
+**Recommendation**
+- Preserve original status and message. Emit `ChatUpstreamError` 503/429 only for
+  real transient failures.
+- On an expired/invalid `previous_interaction_id`, restart **before** model
+  fallback, and only if no delta was sent (otherwise this collides with CR-03).
+- Only then narrow `isExpiredInteractionError` (the still-valid half of CR-26).
+
+> **Third pass:** new · replaces CR-26 as the fix to schedule. Do it with CR-03;
+> both live in `openAndConsume`.
+
+---
+
+### CR-32 🟡 Analytics UPDATE after a finished answer wipes it
+
+**File:** `app/api/chat/route.ts:202-216`, `components/chat-panel.tsx:349-351`
+
+**Problem**
+`streamBuddyInteraction` emits every delta first. The handler then
+`UPDATE`s `chat_user_inputs` and only afterwards sends `done`. If that update
+throws, the stream sends `error` and never `done`. The client treats any `error`
+as failure and removes the assistant message — including a complete, already
+rendered answer. `previousInteractionId` stays on the previous thread.
+
+**Impact**
+A bookkeeping failure after a successful Gemini call discards the reply the user
+already saw and already paid for. Uncommon (the insert of the same row just
+succeeded), so Low rather than a standing outage.
+
+**Recommendation**
+Send `done` even when the analytics update fails (log the update error), or do
+not delete an assistant message that already has content. Distinct from CR-15:
+there the turn never finished; here it did.
+
+> **Third pass:** new · handle next to CR-15.
+
+---
+
+### Third-pass notes on findings that still hold
+
+| ID | Third pass |
+|----|------------|
+| CR-04 | ✅ Spoofing the leftmost `x-forwarded-for` hop is the right priority. Map growth matters on a long-lived Node process; on Vercel it is secondary, as the second pass said. |
+| CR-08 | ✅ `replaceChunks` is the expensive site. Neighbor reads are extra round-trips, not full scans: `chunks_video_id_idx` exists. Lexical `LIKE` is the scan (CR-30). |
+| CR-11 | ✅ No `UNIQUE (video_id, chunk_index)` in `db/schema.sql`. Search really does require `status = 'ready'`. |
+| CR-12 | ✅ Latent. Current `schema.sql` is idempotent (`IF NOT EXISTS`) and has no `$$`, so a re-run of this file is safe. The splitter comment is still false. |
+| CR-13 | ✅ No `previousInteractionId` is parsed or sent. Extra: the eval never flushes the leftover SSE buffer after `reader.read()` returns done; `chat-panel.tsx` does. A trailing frame can be dropped. |
+| CR-14 | ✅ No `AbortController`. `busy` is React state, so two submits in the same tick can both pass the guard. “React warning on unmounted setState” is weak on React 19; the cost is the open Gemini stream (CR-28). |
+| CR-15 | ⚠️ Partial rating stands. Not clearing `previousInteractionId` is correct. Add CR-32 for the post-success wipe. |
+| CR-25 | ✅ Client `buddyId` is only checked as a non-empty string. `buddies.owner_id` and `kind` exist in the schema and are never read on the chat path. 🔴 is the right gate **before user buddies**. Today there is one public system buddy and the corpus is the product, so this is not a current cross-tenant breach. `priorChunkIds` plus a short ack (`"yes"`) already loads arbitrary chunk ids for that buddy (6 per request). |
+| CR-27 | ✅ Sleep budget is exactly 6+12+24+48+60+60+60 = **270 s**, and only after seven recognized 429s. A single 429 sleeps 6 s. Either way the chat path should not share the ingest budget. `maxDuration` without that split does not help. |
+| CR-02, CR-05, CR-06, CR-16–CR-24, CR-28–CR-30 | ✅ No contradiction. CR-02 stays Medium: `html { @apply font-sans; }` uses the self-referential `--font-sans`; `--font-geist-sans` is still unused. Mono wiring is fine. |
+
+---
+
 ## 3. What is already done well
 
 - **Clear layering:** Ingest (`lib/ingest/`) is a pipeline with interfaces
@@ -990,8 +1145,9 @@ lexical.
 - **Retrieval is much more thoughtful than pure vector search:** distance bands,
   cross-video filter, diversify, forward-expand, and lexical pinning are cleanly
   encapsulated and individually exported. The 44 retrieval evals are green.
-- **Soft restart** on expired `previous_interaction_id` matches the plan (new thread
-  + friendly notice, not a hard technical error).
+- **Soft restart** is implemented as intended in the client (`done.restarted` →
+  notice) and sketched on the server (`isExpiredInteractionError` → fresh
+  `openAndConsume`). The create-path does not reach that branch — see **CR-31**.
 - **SQL is parameterized throughout** (tagged templates, `::uuid`, `::vector`) —
   no obvious injection risks.
 - **Next 16 specifics** are correct: `connection()` in the buddy route for Cache
@@ -1005,12 +1161,23 @@ lexical.
 > - Secrets not in the repo (`.env*` gitignored; only `process.env`).
 > - Soft-restart **idea** is good — detection is too broad (**CR-26**).
 
+> **Third pass:** The rest of the list still holds, including parameterized SQL
+> and the two-route surface (`/api/chat`, `/api/buddies/system`). The soft-restart
+> bullet does not: the idea and the client notice are real; the server does not
+> perform the restart for create failures (**CR-31**). CR-26’s “too broad”
+> applies to the helper, not to what users hit today. `react-markdown` v10 still
+> does not render raw HTML; remote markdown images are a separate, minor issue.
+
 ---
 
 ## 4. Recommended order (roadmap)
 
 > **Second pass (Auto):** Largely keeps the initial-review order; CR-02 severity
 > down; CR-27 with CR-07; CR-25 before multi-buddy; CR-28 with CR-14.
+
+> **Third pass:** Schedule **CR-31** with CR-03 (same loop). Do not schedule
+> “narrow CR-26” on its own — the helper is unreachable until errors keep their
+> original status. CR-32 rides with CR-15.
 
 ### Immediate (quick wins, < 1 h)
 1. **CR-02** Font fix (one line, immediately visible) — *severity down, fix stays first.*
@@ -1021,12 +1188,12 @@ lexical.
 
 ### Near term (1–2 days)
 6. **CR-01** Fix follow-up classification + new eval cases with `priorChunkIds`.
-7. **CR-03** Block fallback after the first delta.
+7. **CR-03 + CR-31** Block model fallback after the first delta, and stop rewriting non-429 create errors as “high demand” so expired threads actually restart.
 8. **CR-04** Move rate limit to KV/Redis (trusted IP; spoofing).
 9. **CR-07 + CR-27** Set `maxDuration` **and** split the chat embed retry budget.
 10. **CR-13** Extend eval with the real `interactionId` chain.
-11. **CR-15/CR-14/CR-28** Chat state/cancel on client **and** server disconnect.
-12. **CR-26** Narrow expired-interaction heuristic *(new, Auto)*.
+11. **CR-15/CR-32/CR-14/CR-28** Chat state on error (including a finished answer), cancel on client **and** server disconnect.
+12. **CR-26** Narrow the expired-interaction heuristic **after** CR-31, once the original error is visible *(not a standalone fix)*.
 13. **CR-25** Ignore `buddyId` or enforce ownership — at latest before user buddies.
 
 ### Medium term (architecture/performance)
@@ -1090,6 +1257,25 @@ Code for CR-03–CR-30 was manually read and checked against `lib/chat.ts`,
 `lib/embed.ts`, `lib/rate-limit.ts`, `lib/search.ts`, `app/api/chat/route.ts`,
 `components/chat-panel.tsx`.
 
+### Third pass — also run
+
+```bash
+bun -e "
+import { isContinuingFollowUp, queryTerms } from './lib/search.ts';
+for (const m of ['What is LTV?','Was ist LTV?','Was ist CAC?',
+  'Why should I sell to rich people first?',
+  'Was ist der Engpass in meinem Geschäft?'])
+  console.log(JSON.stringify(m), isContinuingFollowUp(m), queryTerms(m));
+"
+# "What is LTV?" / "Was ist LTV?" / "Was ist CAC?" → followUp true
+# long EN question → false
+# long DE question → false, terms include ist, der, meinem, geschäft
+```
+
+CR-31 was traced through `withTransientRetry` → model loop → outer catch in
+`lib/chat.ts` (no live Gemini call). Schema checked for `owner_id`,
+`chunks_video_id_idx`, and the missing `(video_id, chunk_index)` unique key.
+
 ### Second pass — short verdict
 
 | Category | Result |
@@ -1098,3 +1284,12 @@ Code for CR-03–CR-30 was manually read and checked against `lib/chat.ts`,
 | Severity/nuance corrected | CR-02 ↓; CR-04/CR-07/CR-11 nuances; CR-15/22/23 partial |
 | Newly added | CR-25–CR-30 |
 | Initial-pass review quality | High; gaps mainly auth/ops/disconnect/embed budget |
+
+### Third pass — short verdict
+
+| Category | Result |
+|----------|--------|
+| Second pass CR-25–CR-30 wrong? | **CR-26 runtime story, yes.** CR-25 and CR-27–CR-30 hold |
+| Section 3 soft-restart bullet | Intent only; create path does not restart (**CR-31**) |
+| Newly added | CR-31, CR-32 |
+| Still the top correctness fix | **CR-01**, then **CR-03** together with **CR-31** |
