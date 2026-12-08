@@ -1,88 +1,85 @@
-# BuddAI — Code-Review
+# BuddAI — Code Review
 
-**Datum (Erstreview):** 08.12.2026  
-**Datum (Zweitprüfung):** 08.12.2026  
-**Scope:** gesamtes Repository (`app/`, `components/`, `lib/`, `db/`, `scripts/`)  
-**Basis-Commit:** `c945a8d`  
-**Reviewer (Erstreview):** AI-Code-Review  
-**Zweitprüfung / Kommentar & Ergänzung:** Auto (Cursor Agent) — Findings CR-01–CR-24 gegen den aktuellen Code verifiziert; Nuancen, Schweregrad-Korrekturen und neue Findings CR-25–CR-30 ergänzt.
+**Date (initial review):** 2026-12-08  
+**Date (second pass):** 2026-12-08  
+**Scope:** entire repository (`app/`, `components/`, `lib/`, `db/`, `scripts/`)  
+**Base commit:** `c945a8d`  
+**Reviewer (initial review):** AI-Code-Review  
+**Second pass / comments & additions:** Auto (Cursor Agent) — verified findings CR-01–CR-24 against the current code; added nuances, severity corrections, and new findings CR-25–CR-30.
 
-> **Lesehinweis:** Abschnitte und Findings des Erstreviews bleiben erhalten.
-> Blöcke mit **`Zweitprüfung (Auto)`** sind nachträgliche Kommentare (bestätigen /
-> widersprechen / nuancieren). **Abschnitt 2b** enthält ausschließlich neue Findings
-> der Zweitprüfung.
-
----
-
-## 1. Zusammenfassung
-
-Die Codebase ist kompakt, sauber getrennt und für ein MVP überdurchschnittlich gut
-strukturiert. Build, TypeScript (strict) und ESLint laufen ohne Fehler durch. Die
-gefundenen Punkte sind daher überwiegend **logische Fehler, Betriebs-/Datenschutz-
-Themen und Performance**, keine Compile- oder Typfehler.
-
-> **Zweitprüfung (Auto):** Gesamturteil bestätigt. Fast alle Erstreview-Findings
-> halten am Code stand — keines ist falsch. Wichtigste Korrekturen: **CR-02** als
-> 🔴 Hoch übertrieben (kosmetisch); **CR-04** Memory-Leak auf Vercel weniger
-> dramatisch als XFF-Spoofing; **CR-07** unterschätzt das gemeinsame Embed-Retry-
-> Budget (~270 s); **CR-15** nur teilweise. Zusätzlich fehlen Auth-/Ops-Themen
-> (beliebiger `buddyId`, zu breiter Soft-Restart, kein Disconnect-Cancel) — siehe
-> CR-25–CR-30.
-
-### Tooling-Status
-
-| Check | Ergebnis |
-|-------|----------|
-| `npx tsc --noEmit` | ✅ 0 Fehler (strict) |
-| `npx eslint` | ✅ 0 Errors, 2 Warnings |
-| `npx next build` | ✅ erfolgreich (Next.js 16.4.6, Turbopack) |
-| Retrieval-Eval (`scripts/eval-retrieval-last.json`) | ✅ 44/44 Cases grün (Stand 05.12.2026) |
-
-> **Zweitprüfung (Auto):** Tooling-Status nicht erneut voll durchlaufen; ESLint-
-> Warnings und CR-01-Reproduktion unabhängig bestätigt (siehe Anhang).
-
-### Findings-Übersicht
-
-| ID | Schwere (Erst) | Titel | Datei | Zweitprüfung |
-|----|----------------|-------|-------|--------------|
-| CR-01 | 🔴 Hoch | Kurze neue Fragen werden als Follow-up fehlklassifiziert | `lib/search.ts` | ✅ bestätigt |
-| CR-02 | 🔴 Hoch → **🟠 Mittel** | Font-Wiring kaputt (Geist wird nie angewendet) | `app/globals.css`, `app/layout.tsx` | ✅ bestätigt, Schwere ↓ |
-| CR-03 | 🔴 Hoch | Model-Fallback kann gestreamten Text duplizieren | `lib/chat.ts` | ✅ bestätigt |
-| CR-04 | 🔴 Hoch | Rate-Limit auf Vercel unwirksam + Memory-Leak | `lib/rate-limit.ts` | ✅ bestätigt, Nuance |
-| CR-05 | 🔴 Hoch | Voller Chat-/Transkript-Payload wird in Produktion geloggt | `app/api/chat/route.ts` | ✅ bestätigt |
-| CR-06 | 🟠 Mittel | Ungültige Requests liefern 500 statt 400 | `app/api/chat/route.ts` | ✅ bestätigt |
-| CR-07 | 🟠 Mittel | Kein `maxDuration` – Arbeit passiert vor dem Stream | `app/api/chat/route.ts` | ✅ bestätigt, unterschätzt |
-| CR-08 | 🟠 Mittel | N+1/sequenzielle DB-Roundtrips | `lib/ingest/store.ts`, `lib/search.ts` | ✅ bestätigt |
-| CR-09 | 🟠 Mittel | Lexikalische Suche: Akronyme als Substring-Matches | `lib/search.ts` | ✅ bestätigt |
-| CR-10 | 🟠 Mittel | Lexical Recall nicht multilingual | `lib/search.ts` | ✅ bestätigt |
-| CR-11 | 🟠 Mittel | Ingest nicht crash-sicher / nicht transaktional | `lib/ingest/ingest.ts`, `lib/ingest/store.ts` | ✅ bestätigt, Nuance |
-| CR-12 | 🟠 Mittel | `db-migrate`-SQL-Splitter fragil | `scripts/db-migrate.ts` | ✅ bestätigt (latent) |
-| CR-13 | 🟠 Mittel | Eval-Test prüft echte Multi-Turn-Kette nicht | `scripts/eval-chat-followup.ts` | ✅ bestätigt |
-| CR-14 | 🟠 Mittel | Client ohne Abort/Cleanup | `components/chat-panel.tsx` | ✅ bestätigt |
-| CR-15 | 🟠 Mittel | Fehlerpfad hinterlässt inkonsistenten Chat-State | `components/chat-panel.tsx` | ⚠️ teilweise |
-| CR-16 | 🟡 Niedrig | Avatar rendert Icon nie | `components/chat-panel.tsx` | ✅ bestätigt |
-| CR-17 | 🟡 Niedrig | Fehlertyp über String-Match + internes Leak | `app/api/buddies/system/route.ts` | ✅ bestätigt |
-| CR-18 | 🟡 Niedrig | Doppelte Typdefinitionen (Client/Server) | `components/chat-panel.tsx`, `lib/buddies.ts` | ✅ bestätigt |
-| CR-19 | 🟡 Niedrig | Unschöner Event-Cast im `onKeyDown` | `components/chat-panel.tsx` | ✅ bestätigt |
-| CR-20 | 🟡 Niedrig | Toter Code / ungenutzte Exporte & Dependencies | mehrere | ✅ bestätigt |
-| CR-21 | 🟡 Niedrig | Zwei `cn`-Implementierungen parallel | `lib/utils.ts`, `components/ui/*` | ✅ bestätigt |
-| CR-22 | 🟡 Niedrig | Robusteres Embed-Error-Handling + Client-Singleton | `lib/embed.ts`, `lib/chat.ts` | ⚠️ teilweise |
-| CR-23 | 🟡 Niedrig | `.txt`-Transcript-Loader praktisch tot, Repo-Bloat | `lib/ingest/transcript.ts`, `data/` | ⚠️ teilweise |
-| CR-24 | 🟡 Niedrig | Modell-IDs werden nicht validiert | `lib/chat.ts`, `lib/embed.ts` | ✅ bestätigt |
-| **CR-25** | **🔴 Hoch** | **Beliebiger `buddyId` ohne Auth/Ownership** | `app/api/chat/route.ts` | **neu (Auto)** |
-| **CR-26** | **🟠 Mittel** | **`isExpiredInteractionError` zu breit** | `lib/chat.ts` | **neu (Auto)** |
-| **CR-27** | **🟠 Mittel** | **Embed-Retry-Budget am Chat-Pfad (~270 s)** | `lib/embed.ts` | **neu (Auto)** |
-| **CR-28** | **🟠 Mittel** | **Kein Server-Cancel bei Client-Disconnect** | `app/api/chat/route.ts` | **neu (Auto)** |
-| **CR-29** | **🟡 Niedrig** | **Rate-Limit vor Body-Validierung verbraucht** | `app/api/chat/route.ts` | **neu (Auto)** |
-| **CR-30** | **🟡 Niedrig** | **Unindexierte lexical `LIKE`-Scans** | `lib/search.ts` | **neu (Auto)** |
+> **How to read this doc:** Sections and findings from the initial review are preserved.
+> Blocks labeled **`Second pass (Auto)`** are follow-up comments (confirm /
+> contradict / nuance). **Section 2b** contains only new findings from the second pass.
 
 ---
 
-## 2. Detail-Findings (Erstreview + Kommentar)
+## 1. Summary
 
-### CR-01 🔴 Kurze neue Fragen werden als Follow-up fehlklassifiziert
+The codebase is compact, cleanly layered, and unusually well structured for an MVP.
+Build, TypeScript (strict), and ESLint all pass. The issues found are therefore mostly
+**logic bugs, ops/privacy concerns, and performance**, not compile or type errors.
 
-**Datei:** `lib/search.ts:101-102` (Wirkung in `app/api/chat/route.ts:137-144`)
+> **Second pass (Auto):** Overall verdict confirmed. Almost all initial-review findings
+> hold up against the code — none are wrong. Main corrections: **CR-02** rated 🔴 High
+> is overstated (cosmetic); **CR-04** memory leak on Vercel is less dramatic than
+> XFF spoofing; **CR-07** underestimates the shared embed retry budget (~270 s);
+> **CR-15** only partially. Also missing: auth/ops topics (arbitrary `buddyId`,
+> over-broad soft restart, no disconnect cancel) — see CR-25–CR-30.
+
+### Tooling status
+
+| Check | Result |
+|-------|--------|
+| `npx tsc --noEmit` | ✅ 0 errors (strict) |
+| `npx eslint` | ✅ 0 errors, 2 warnings |
+| `npx next build` | ✅ succeeded (Next.js 16.4.6, Turbopack) |
+| Retrieval eval (`scripts/eval-retrieval-last.json`) | ✅ 44/44 cases green (as of 2026-12-05) |
+
+> **Second pass (Auto):** Tooling status not fully re-run; ESLint warnings and the
+> CR-01 reproduction were independently confirmed (see appendix).
+
+### Findings overview
+
+| ID | Severity (initial) | Title | File | Second pass |
+|----|--------------------|-------|------|-------------|
+| CR-01 | 🔴 High | Short new questions misclassified as follow-ups | `lib/search.ts` | ✅ confirmed |
+| CR-02 | 🔴 High → **🟠 Medium** | Font wiring broken (Geist never applied) | `app/globals.css`, `app/layout.tsx` | ✅ confirmed, severity ↓ |
+| CR-03 | 🔴 High | Model fallback can duplicate streamed text | `lib/chat.ts` | ✅ confirmed |
+| CR-04 | 🔴 High | Rate limit ineffective on Vercel + memory leak | `lib/rate-limit.ts` | ✅ confirmed, nuance |
+| CR-05 | 🔴 High | Full chat/transcript payload logged in production | `app/api/chat/route.ts` | ✅ confirmed |
+| CR-06 | 🟠 Medium | Invalid requests return 500 instead of 400 | `app/api/chat/route.ts` | ✅ confirmed |
+| CR-07 | 🟠 Medium | No `maxDuration` — work happens before the stream | `app/api/chat/route.ts` | ✅ confirmed, underestimated |
+| CR-08 | 🟠 Medium | N+1 / sequential DB round-trips | `lib/ingest/store.ts`, `lib/search.ts` | ✅ confirmed |
+| CR-09 | 🟠 Medium | Lexical search: acronyms as substring matches | `lib/search.ts` | ✅ confirmed |
+| CR-10 | 🟠 Medium | Lexical recall not multilingual | `lib/search.ts` | ✅ confirmed |
+| CR-11 | 🟠 Medium | Ingest not crash-safe / not transactional | `lib/ingest/ingest.ts`, `lib/ingest/store.ts` | ✅ confirmed, nuance |
+| CR-12 | 🟠 Medium | `db-migrate` SQL splitter is fragile | `scripts/db-migrate.ts` | ✅ confirmed (latent) |
+| CR-13 | 🟠 Medium | Eval does not exercise the real multi-turn chain | `scripts/eval-chat-followup.ts` | ✅ confirmed |
+| CR-14 | 🟠 Medium | Client has no abort/cleanup | `components/chat-panel.tsx` | ✅ confirmed |
+| CR-15 | 🟠 Medium | Error path leaves inconsistent chat state | `components/chat-panel.tsx` | ⚠️ partial |
+| CR-16 | 🟡 Low | Avatar never renders icon | `components/chat-panel.tsx` | ✅ confirmed |
+| CR-17 | 🟡 Low | Error type via string match + internal leak | `app/api/buddies/system/route.ts` | ✅ confirmed |
+| CR-18 | 🟡 Low | Duplicate type definitions (client/server) | `components/chat-panel.tsx`, `lib/buddies.ts` | ✅ confirmed |
+| CR-19 | 🟡 Low | Ugly event cast in `onKeyDown` | `components/chat-panel.tsx` | ✅ confirmed |
+| CR-20 | 🟡 Low | Dead code / unused exports & dependencies | several | ✅ confirmed |
+| CR-21 | 🟡 Low | Two parallel `cn` implementations | `lib/utils.ts`, `components/ui/*` | ✅ confirmed |
+| CR-22 | 🟡 Low | Stronger embed error handling + client singleton | `lib/embed.ts`, `lib/chat.ts` | ⚠️ partial |
+| CR-23 | 🟡 Low | `.txt` transcript loader effectively dead, repo bloat | `lib/ingest/transcript.ts`, `data/` | ⚠️ partial |
+| CR-24 | 🟡 Low | Model IDs are not validated | `lib/chat.ts`, `lib/embed.ts` | ✅ confirmed |
+| **CR-25** | **🔴 High** | **Arbitrary `buddyId` without auth/ownership** | `app/api/chat/route.ts` | **new (Auto)** |
+| **CR-26** | **🟠 Medium** | **`isExpiredInteractionError` too broad** | `lib/chat.ts` | **new (Auto)** |
+| **CR-27** | **🟠 Medium** | **Embed retry budget on the chat path (~270 s)** | `lib/embed.ts` | **new (Auto)** |
+| **CR-28** | **🟠 Medium** | **No server cancel on client disconnect** | `app/api/chat/route.ts` | **new (Auto)** |
+| **CR-29** | **🟡 Low** | **Rate limit consumed before body validation** | `app/api/chat/route.ts` | **new (Auto)** |
+| **CR-30** | **🟡 Low** | **Unindexed lexical `LIKE` scans** | `lib/search.ts` | **new (Auto)** |
+
+---
+
+## 2. Detailed findings (initial review + comments)
+
+### CR-01 🔴 Short new questions misclassified as follow-ups
+
+**File:** `lib/search.ts:101-102` (effect in `app/api/chat/route.ts:137-144`)
 
 ```ts
 const words = m.split(/\s+/).filter(Boolean);
@@ -90,8 +87,8 @@ if (words.length <= 3 && m.length <= 24) return true;
 ```
 
 **Problem**
-`isContinuingFollowUp()` behandelt **jede** Nachricht mit höchstens drei Wörtern
-und max. 24 Zeichen als themenfortführend. Verifiziert mit dem tatsächlichen Code:
+`isContinuingFollowUp()` treats **every** message with at most three words and max
+24 characters as topic-continuing. Verified against the actual code:
 
 ```
 "What is LTV?"  → true
@@ -100,84 +97,83 @@ und max. 24 Zeichen als themenfortführend. Verifiziert mit dem tatsächlichen C
 "What is AI?"   → true
 ```
 
-Sobald die vorherige Assistant-Antwort `sources` (also `priorChunkIds`) hatte,
-greift in `app/api/chat/route.ts:139-144` der **Reuse-Modus**: Die Chunks der
-vorherigen Antwort werden als Kontext geladen, obwohl der Nutzer ein neues Thema
-aufmacht. Die Antwort wird dann aus unpassenden Transkriptstellen generiert.
+Once the previous assistant reply had `sources` (i.e. `priorChunkIds`),
+`app/api/chat/route.ts:139-144` enters **reuse mode**: chunks from the previous
+answer are loaded as context even though the user started a new topic. The reply is
+then generated from the wrong transcript passages.
 
-Warum die Evals das nicht finden: Im Case `saas` (`scripts/eval-retrieval.ts:56-60`)
-ist es der **erste** Turn, es gibt also noch keine `priorChunkIds` – der Fehler
-tritt nur im laufenden Chat auf.
+Why the evals miss this: in the `saas` case (`scripts/eval-retrieval.ts:56-60`) it is
+the **first** turn, so there are no `priorChunkIds` yet — the bug only shows up in an
+ongoing chat.
 
 **Impact**
-Falsche Antworten bei kurzen Themenwechseln (LTV, CAC, SaaS, AI, ROI …) – genau
-die Art von Fragen, für die ein RAG-Buddy genutzt wird. Schwer zu debuggen, weil
-die Antwort plausibel klingt.
+Wrong answers on short topic switches (LTV, CAC, SaaS, AI, ROI …) — exactly the kind
+of questions a RAG buddy is for. Hard to debug because the answer still sounds
+plausible.
 
-**Empfehlung**
-Nicht pauschal auf Wortanzahl prüfen, sondern nur auf echte Anaphern/Acks:
+**Recommendation**
+Do not gate on word count alone; only treat real anaphora/acks as continuing:
 
 ```ts
 // Pseudocode
 if (words.length <= 3) {
   if (ACKNOWLEDGEMENTS.has(lower)) return true;           // yes/no/ok/…
   if (ANAPHORA.test(lower)) return true;                  // "why is that", "tell me more"…
-  if (queryTerms(m).length === 0) return true;            // reine Füllwörter
-  return false;                                           // "What is LTV?" → neues Thema
+  if (queryTerms(m).length === 0) return true;            // filler only
+  return false;                                           // "What is LTV?" → new topic
 }
 ```
 
-Zusätzlich im Chat-Route: Reuse nur, wenn die neue Nachricht keine neuen
-Content-Terms enthält, die nicht schon im vorherigen Topic vorkamen.
+Also in the chat route: reuse only when the new message has no new content terms that
+were absent from the previous topic.
 
-**Testbedarf**
-Neue Eval-Cases mit gesetztem `priorChunkIds`:
-`"What is LTV?"` nach `"Why should I sell to rich people first?"` → `expectReuse: false`.
+**Test needs**
+New eval cases with `priorChunkIds` set:
+`"What is LTV?"` after `"Why should I sell to rich people first?"` → `expectReuse: false`.
 
-> **Zweitprüfung (Auto):** ✅ **bestätigt** (höchste Priorität unter den
-> Korrektheitsbugs). Unabhängig reproduziert: LTV/CAC/SaaS/AI → `true`, längere
-> neue Frage → `false`. Empfehlung (Anaphern/Acks statt pauschaler Wortanzahl)
-> ist sinnvoll; Content-Term-Diff gegen vorheriges Topic zusätzlich sinnvoll.
+> **Second pass (Auto):** ✅ **confirmed** (highest priority among correctness bugs).
+> Independently reproduced: LTV/CAC/SaaS/AI → `true`, longer new question → `false`.
+> Recommendation (anaphora/acks instead of blanket word count) is sound; a content-term
+> diff against the previous topic is also useful.
 
 ---
 
-### CR-02 🔴 Font-Wiring kaputt (Geist wird nie angewendet)
+### CR-02 🔴 Font wiring broken (Geist never applied)
 
-**Dateien:** `app/globals.css:10-12`, `app/layout.tsx:6,11`
+**Files:** `app/globals.css:10-12`, `app/layout.tsx:6,11`
 
-`app/layout.tsx` lädt die Fonts unter eigenen Variablennamen:
+`app/layout.tsx` loads the fonts under their own CSS variable names:
 
 ```tsx
 const geistSans = Geist({ variable: "--font-geist-sans", subsets: ["latin"] });
 const geistMono = Geist_Mono({ variable: "--font-geist-mono", subsets: ["latin"] });
 ```
 
-`app/globals.css` verweist aber auf sich selbst:
+`app/globals.css` refers to itself instead:
 
 ```css
 @theme inline {
-  --font-sans: var(--font-sans);      /* Selbstreferenz */
+  --font-sans: var(--font-sans);      /* self-reference */
   --font-mono: var(--font-geist-mono);
   --font-heading: var(--font-sans);
 }
 ```
 
-**Nachweis**
-Im gebauten CSS steht tatsächlich:
+**Evidence**
+Built CSS actually contains:
 
 ```css
 --font-sans:var(--font-sans);
 ```
 
-Ein zyklischer `var()`-Verweis ist „invalid at computed-value time“. `font-sans`
-fällt damit auf den Browser-Default zurück (meist Times/serif). `--font-geist-sans`
-wird **nirgends** referenziert.
+A cyclic `var()` is “invalid at computed-value time”. `font-sans` falls back to the
+browser default (often Times/serif). `--font-geist-sans` is referenced **nowhere**.
 
 **Impact**
-Die App rendert nicht in Geist. Optisch fällt das sofort auf, ist aber leicht zu
-übersehen, weil es keinen Fehler wirft.
+The app does not render in Geist. Visually obvious, but easy to miss because it throws
+no error.
 
-**Empfehlung**
+**Recommendation**
 
 ```css
 @theme inline {
@@ -187,26 +183,25 @@ Die App rendert nicht in Geist. Optisch fällt das sofort auf, ist aber leicht z
 }
 ```
 
-Alternative: Im Layout `variable: "--font-sans"` setzen und die Theme-Zeile
-unverändert lassen.
+Alternative: set `variable: "--font-sans"` in the layout and leave the theme line as-is.
 
-> **Zweitprüfung (Auto):** ✅ **bestätigt**, aber Schwere **🔴 → 🟠 Mittel**
-> (besser 🟡 für MVP-Korrektheit). Klarer Bug und 1-Zeilen-Fix — Quick Win bleibt.
-> Keine falschen Antworten, keine Kosten, kein Datenschutz. Als „Hoch“ relativ
-> zu CR-01/CR-03/CR-05 übertrieben.
+> **Second pass (Auto):** ✅ **confirmed**, but severity **🔴 → 🟠 Medium**
+> (🟡 is fine for MVP correctness). Clear bug and a one-line fix — still a quick win.
+> No wrong answers, no cost, no privacy issue. “High” is overstated relative to
+> CR-01/CR-03/CR-05.
 
 ---
 
-### CR-03 🔴 Model-Fallback kann gestreamten Text duplizieren
+### CR-03 🔴 Model fallback can duplicate streamed text
 
-**Datei:** `lib/chat.ts:244-277` (Kommentar `:231-234`)
+**File:** `lib/chat.ts:244-277` (comment `:231-234`)
 
 ```ts
 const result = await consumeInteractionStream(stream, opts.onDelta);
 ```
 
-`consumeInteractionStream` ruft `onDelta` **während** des Streams auf. Wirft der
-Stream danach einen transienten Fehler, landet er im `catch` von `openAndConsume`:
+`consumeInteractionStream` calls `onDelta` **during** the stream. If the stream later
+throws a transient error, it lands in the `catch` of `openAndConsume`:
 
 ```ts
 } catch (err) {
@@ -217,204 +212,199 @@ Stream danach einen transienten Fehler, landet er im `catch` von `openAndConsume
 }
 ```
 
-Das `continue` springt zum nächsten Modell → der neue Stream schickt die komplette
-Antwort **erneut** an den Client. Der Client hängt sie per `onDelta` an den bereits
-angezeigten Text an (`components/chat-panel.tsx:302-310`), d. h. doppelte/vermischte
-Antwort. Der Kommentar in `lib/chat.ts` behauptet „mid-stream errors throw“, was
-nicht der Realität entspricht.
+`continue` jumps to the next model → the new stream sends the full answer **again**.
+The client appends it via `onDelta` to the already shown text
+(`components/chat-panel.tsx:302-310`), i.e. duplicated/jumbled output. The comment in
+`lib/chat.ts` claims “mid-stream errors throw”, which does not match reality.
 
 **Impact**
-Sichtbar duplizierter oder abgeschnittener Text bei transienten Fehlern mitten im
-Stream (z. B. Gemini-Event `error` mit „high demand“, das `isTransientGeminiError`
-als transient erkennt).
+Visibly duplicated or truncated text on mid-stream transient errors (e.g. Gemini
+`error` event with “high demand”, which `isTransientGeminiError` treats as transient).
 
-**Empfehlung**
+**Recommendation**
 
 ```ts
 let sawDelta = false;
 const onDelta = (text: string) => { sawDelta = true; opts.onDelta(text); };
 
-// im catch:
-if (sawDelta) throw err; // kein Modellwechsel mehr nach erstem Token
+// in catch:
+if (sawDelta) throw err; // no model switch after the first token
 ```
 
-Falls ein Wechsel nach Teil-Output gewünscht ist, muss der Client ein explizites
-`reset`/`restart`-Event bekommen und den bisherigen Text verwerfen.
+If switching after partial output is desired, the client needs an explicit
+`reset`/`restart` event and must discard the previous text.
 
-> **Zweitprüfung (Auto):** ✅ **bestätigt**. `consumeInteractionStream` wirft bei
-> `event_type === "error"` einen `ChatUpstreamError`; `isTransientGeminiError`
-> matched u. a. „high demand“ / 429 / 503 in der Message — dann `continue` nach
-> bereits gesendeten Deltas. Kommentar „mid-stream errors throw“ ist irreführend:
-> sie werfen aus dem Consumer, werden aber im Fallback-Loop gefangen.
+> **Second pass (Auto):** ✅ **confirmed**. `consumeInteractionStream` throws a
+> `ChatUpstreamError` on `event_type === "error"`; `isTransientGeminiError` matches
+> “high demand” / 429 / 503 in the message — then `continue` after deltas already
+> sent. The “mid-stream errors throw” comment is misleading: they throw from the
+> consumer but are caught in the fallback loop.
 
 ---
 
-### CR-04 🔴 Rate-Limit auf Vercel unwirksam + Memory-Leak
+### CR-04 🔴 Rate limit ineffective on Vercel + memory leak
 
-**Datei:** `lib/rate-limit.ts:5,29-40`
+**File:** `lib/rate-limit.ts:5,29-40`
 
 ```ts
 const buckets = new Map<string, Bucket>();
 ```
 
-**Problem A — Wirksamkeit:** Das Limit ist pro Prozess. Auf Vercel Serverless hat
-jede Function-Instanz eigene Buckets; mit Cold Starts und mehreren Instanzen ist
-das effektive Limit deutlich höher als „10 Nachrichten / 60 s“.
+**Problem A — effectiveness:** The limit is per process. On Vercel serverless each
+function instance has its own buckets; with cold starts and multiple instances the
+effective limit is much higher than “10 messages / 60 s”.
 
-**Problem B — Memory-Leak:** `buckets` wird nie bereinigt. Jeder neue Key (IP)
-bleibt für immer in der Map. Da `clientIpFromRequest()` den `x-forwarded-for`-Header
-auswertet, kann ein Angreifer mit wechselnden Header-Werten beliebig viele Keys
-erzeugen → unbegrenztes Wachstum.
+**Problem B — memory leak:** `buckets` is never pruned. Every new key (IP) stays in
+the map forever. Because `clientIpFromRequest()` reads `x-forwarded-for`, an attacker
+can create unbounded keys with rotating header values → unbounded growth.
 
 **Impact**
-Kostenkontrolle/Abuse-Schutz greift nicht zuverlässig; langfristig Memory-Druck.
-Im MVP dokumentiert („Enough for MVP“), für Production aber ein echtes Risiko, weil
-jede Chat-Anfrage Gemini-Kosten verursacht.
+Cost control / abuse protection is unreliable; long-term memory pressure. Documented
+as MVP (“Enough for MVP”), but a real production risk because every chat request
+incurs Gemini cost.
 
-**Empfehlung**
-- Redis/KV-basiertes Sliding-Window (Upstash, Vercel KV, Neon-basiert).
-- Mindestens: Map periodisch prunen (`setInterval`) und Key-Anzahl deckeln.
-- Zusätzlich Gesamt-Budget/Quota pro Tag erwägen.
+**Recommendation**
+- Redis/KV-based sliding window (Upstash, Vercel KV, Neon-based).
+- At minimum: periodically prune the map (`setInterval`) and cap key count.
+- Also consider a daily global budget/quota.
 
-> **Zweitprüfung (Auto):** ✅ **bestätigt**, mit Nuance: Auf Vercel sind Instanzen
-> **ephemer** — unbegrenztes Map-Wachstum ist dort weniger dramatisch als auf einem
-> long-running Node-Prozess. Das größere Nebenproblem (im Erstreview nur indirekt):
-> `x-forwarded-for` ist client-steuerbar → Limit trivial spoofbar. 🔴 wegen
-> Kosten-/Abuse-Schutz bei Gemini-Calls weiterhin gerechtfertigt; Fokus der Fix-
-> Priorität eher auf shared KV + vertrauenswürdige IP (Platform-Header) als auf
-> Map-Pruning allein.
+> **Second pass (Auto):** ✅ **confirmed**, with nuance: on Vercel instances are
+> **ephemeral** — unbounded map growth is less dramatic there than on a long-running
+> Node process. The larger side issue (only indirect in the initial review):
+> `x-forwarded-for` is client-controllable → limit is trivially spoofable. 🔴 remains
+> justified for Gemini cost/abuse; fix priority should focus on shared KV + a trusted
+> IP (platform header) more than map pruning alone.
 
 ---
 
-### CR-05 🔴 Voller Chat-/Transkript-Payload wird in Produktion geloggt
+### CR-05 🔴 Full chat/transcript payload logged in production
 
-**Datei:** `app/api/chat/route.ts:23-64` (Aufruf `:164-173`)
+**File:** `app/api/chat/route.ts:23-64` (call site `:164-173`)
 
 ```ts
 console.log(JSON.stringify(payload, null, 2));
 ```
 
-Geloggt werden u. a. die vollständige User-Nachricht (`input`), das komplette
-`system_instruction` inkl. **aller Chunk-Inhalte** (`retrieved_chunks[].content`),
-`buddyId` und `embedText`. Es gibt keine Environment-Prüfung – das passiert auch in
-Produktion.
+Logged fields include the full user message (`input`), the complete
+`system_instruction` including **all chunk contents** (`retrieved_chunks[].content`),
+`buddyId`, and `embedText`. There is no environment check — this also runs in
+production.
 
 **Impact**
-- Datenschutz: Rohe Nutzereingaben und Transkripte landen in Vercel-/Provider-Logs.
-- Logvolumen und Kosten (jede Anfrage mehrere KB bis zig KB JSON).
-- Bei Fehlersuche schwer lesbar, weil alles andere zugemüllt wird.
+- Privacy: raw user input and transcripts land in Vercel/provider logs.
+- Log volume and cost (several KB to tens of KB of JSON per request).
+- Hard to debug other issues because everything else is drowned out.
 
-**Empfehlung**
+**Recommendation**
 
 ```ts
 const DEBUG_GEMINI = process.env.DEBUG_GEMINI === "1";
 function logGeminiPayload(opts) {
   if (!DEBUG_GEMINI) return;
-  // nur Metadaten: counts, ids, distances — keine content/input-Felder
+  // metadata only: counts, ids, distances — no content/input fields
 }
 ```
 
-Zusätzlich Content auf z. B. 120 Zeichen kürzen, falls Debugging nötig ist.
+Also truncate content to e.g. 120 characters when debugging is needed.
 
-> **Zweitprüfung (Auto):** ✅ **bestätigt**. Kommentar sagt „Dev-visible“, Code
-> ist nicht gated. Quick Win mit hohem Privacy-/Kosten-Nutzen — Sofort-Fix bleibt
-> richtig priorisiert.
+> **Second pass (Auto):** ✅ **confirmed**. Comment says “Dev-visible”; code is not
+> gated. High privacy/cost upside quick win — keep as an immediate fix.
 
 ---
 
-### CR-06 🟠 Ungültige Requests liefern 500 statt 400
+### CR-06 🟠 Invalid requests return 500 instead of 400
 
-**Datei:** `app/api/chat/route.ts:84-85` (Fallback `:237-253`)
+**File:** `app/api/chat/route.ts:84-85` (fallback `:237-253`)
 
 ```ts
 const body = await req.json();
 const message = String(body.message ?? "").trim();
 ```
 
-- Ungültiges/leeres JSON → `req.json()` wirft → äußerer `catch` → **500**.
-- JSON `null` → `body.message` wirft TypeError → **500**.
-- `buddyId` als ungültiger String → `${buddyId}::uuid` (`:126-130`) wirft → **500**.
-- `body.message` als Objekt/Array → `"[object Object]"` wird gespeichert und verarbeitet.
+- Invalid/empty JSON → `req.json()` throws → outer `catch` → **500**.
+- JSON `null` → `body.message` throws TypeError → **500**.
+- Invalid `buddyId` string → `${buddyId}::uuid` (`:126-130`) throws → **500**.
+- `body.message` as object/array → `"[object Object]"` is stored and processed.
 
 **Impact**
-Falsche HTTP-Semantik, schwer unterscheidbare Client-/Serverfehler, unnötige
-Sentry-/Log-Alarme.
+Wrong HTTP semantics, hard-to-separate client vs server failures, unnecessary
+Sentry/log noise.
 
-**Empfehlung**
-JSON-Parse separat behandeln; Body auf `typeof body === "object" && body !== null`
-prüfen; `buddyId` per UUID-Regex validieren und bei ungültigem Wert 400 liefern
-(oder auf System-Buddy zurückfallen). Optional: Zod-Schema für den gesamten Body.
+**Recommendation**
+Handle JSON parse separately; require `typeof body === "object" && body !== null`;
+validate `buddyId` with a UUID regex and return 400 on invalid values (or fall back
+to the system buddy). Optional: Zod schema for the whole body.
 
-> **Zweitprüfung (Auto):** ✅ **bestätigt**. Zusätzlich: Primitive Bodies wie `5`
-> oder `"x"` fallen teils auf 400 „message required“; Objekt-Message wird wirklich
-> zu `"[object Object]"` und geht an Embed/Gemini. Siehe auch CR-25 (Ownership)
-> und CR-29 (Rate-Limit vor Validierung).
+> **Second pass (Auto):** ✅ **confirmed**. Additionally: primitive bodies like `5`
+> or `"x"` sometimes fall through to 400 “message required”; object messages really
+> become `"[object Object]"` and go to embed/Gemini. See also CR-25 (ownership) and
+> CR-29 (rate limit before validation).
 
 ---
 
-### CR-07 🟠 Kein `maxDuration` – Arbeit passiert vor dem Stream
+### CR-07 🟠 No `maxDuration` — work happens before the stream
 
-**Datei:** `app/api/chat/route.ts` (gesamter Pre-Stream-Teil), `lib/chat.ts:143-174`
+**File:** `app/api/chat/route.ts` (entire pre-stream path), `lib/chat.ts:143-174`
 
-Vor dem Zurückgeben der SSE-`Response` passieren:
+Before returning the SSE `Response`, the handler runs:
 
-1. Rate-Limit
-2. `chat_user_inputs`-Insert
-3. ggf. `getChunksByIds`
-4. `embedQuery` (Netzwerk, bis 8 Retries à 60 s in `lib/embed.ts`)
-5. Vektor-Suche + bis zu 5 Lexical-Queries + bis zu 4 Neighbor-Queries
-6. `streamBuddyInteraction` inkl. `withTransientRetry` (bis 2 Versuche, je bis 15 s)
+1. Rate limit
+2. `chat_user_inputs` insert
+3. optionally `getChunksByIds`
+4. `embedQuery` (network, up to 8 retries × 60 s in `lib/embed.ts`)
+5. Vector search + up to 5 lexical queries + up to 4 neighbor queries
+6. `streamBuddyInteraction` including `withTransientRetry` (up to 2 attempts, each up to 15 s)
 
-Erst danach beginnt der eigentliche SSE-Stream. Es gibt kein
-`export const maxDuration` in der Route.
+Only then does the actual SSE stream start. There is no `export const maxDuration` on
+the route.
 
 **Impact**
-- Hohe Time-to-First-Byte.
-- Auf Vercel Risiko eines Function-Timeouts, bevor überhaupt gestreamt wird.
-- Bei langsamen Gemini-Retries wirkt die UI lange „tot“ (nur Typing-Dots).
+- High time-to-first-byte.
+- On Vercel, risk of a function timeout before streaming starts.
+- Slow Gemini retries leave the UI “dead” for a long time (typing dots only).
 
-**Empfehlung**
-- `export const maxDuration = 60;` (oder projektspezifisch) setzen.
-- Retry-Budget reduzieren, bevor der Stream geöffnet wird.
-- Alternativ: SSE-Response sofort öffnen und `sources`/`delta` erst danach senden.
+**Recommendation**
+- Set `export const maxDuration = 60;` (or project-specific).
+- Reduce the retry budget before opening the stream.
+- Alternatively: open the SSE response immediately and send `sources`/`delta` afterward.
 
-> **Zweitprüfung (Auto):** ✅ **bestätigt**, aber **unterschätzt**. Der Killer ist
-> nicht nur fehlendes `maxDuration`, sondern dass `embedQuery` denselben
-> `embedTexts`-Backoff wie Ingest nutzt (8 Attempts, ~270 s Sleep bei 429) — siehe
-> **CR-27**. `maxDuration` allein ohne getrenntes Chat-Embed-Budget hilft wenig.
-> Chat-`withTransientRetry` (~2×, max 15 s) ist dagegen klein.
+> **Second pass (Auto):** ✅ **confirmed**, but **underestimated**. The real killer
+> is not only missing `maxDuration`, but that `embedQuery` shares the same
+> `embedTexts` backoff as ingest (8 attempts, ~270 s sleep on 429) — see **CR-27**.
+> `maxDuration` alone without a separate chat embed budget helps little.
+> Chat `withTransientRetry` (~2×, max 15 s) is comparatively small.
 
 ---
 
-### CR-08 🟠 N+1/sequenzielle DB-Roundtrips
+### CR-08 🟠 N+1 / sequential DB round-trips
 
-**Dateien:** `lib/ingest/store.ts:70-83`, `lib/search.ts:579-605`, `lib/search.ts:248-269`
+**Files:** `lib/ingest/store.ts:70-83`, `lib/search.ts:579-605`, `lib/search.ts:248-269`
 
-| Stelle | Muster | Auswirkung |
-|--------|--------|------------|
-| `replaceChunks` | ein `INSERT` pro Chunk in `for`-Loop | lange Videos (z. B. 4-h-Guide, > 1 MB JSON) → Tausende Roundtrips |
-| `searchChunksByTerms` | eine Query pro Suchterm (bis 5) | 5 zusätzliche Roundtrips pro Chat-Nachricht |
-| `expandChunkNeighbors` | eine Query pro Seed (bis 4) | 4 zusätzliche Roundtrips pro Chat-Nachricht |
+| Location | Pattern | Effect |
+|----------|---------|--------|
+| `replaceChunks` | one `INSERT` per chunk in a `for` loop | long videos (e.g. 4h guide, > 1 MB JSON) → thousands of round-trips |
+| `searchChunksByTerms` | one query per search term (up to 5) | 5 extra round-trips per chat message |
+| `expandChunkNeighbors` | one query per seed (up to 4) | 4 extra round-trips per chat message |
 
 **Impact**
-Ingest dauert unnötig lange; Chat-Latenz summiert sich (Insert + Vector + 5 Lexical
-+ 4 Neighbor + Update ≈ 12+ sequenzielle DB-Calls).
+Ingest takes longer than needed; chat latency adds up (insert + vector + 5 lexical
++ 4 neighbor + update ≈ 12+ sequential DB calls).
 
-**Empfehlung**
-- Chunks per `INSERT ... SELECT * FROM unnest($1::text[], $2::vector[], …)` batchen.
-- Lexical-Suche in einer Query: `WHERE lower(content) LIKE ANY($1)` und Scoring in SQL.
-- Neighbor-Ranges in einer Query mit `OR`-Bedingungen bzw. `chunk_index = ANY(...)`.
+**Recommendation**
+- Batch chunks with `INSERT ... SELECT * FROM unnest($1::text[], $2::vector[], …)`.
+- Lexical search in one query: `WHERE lower(content) LIKE ANY($1)` and score in SQL.
+- Neighbor ranges in one query with `OR` conditions or `chunk_index = ANY(...)`.
 
-> **Zweitprüfung (Auto):** ✅ **bestätigt**. Schwere unterschiedlich: `replaceChunks`
-> ist der echte Schmerz (Hunderte Chunks × Neon-HTTP-Roundtrip). Lexical/Neighbor
-> sind auf 5 bzw. 4 begrenzt. Bonus: Vector- und Lexical-Suche in
-> `retrieveContextChunks` sind unabhängig, werden aber sequentiell awaited.
+> **Second pass (Auto):** ✅ **confirmed**. Severity differs by site: `replaceChunks`
+> is the real pain (hundreds of chunks × Neon HTTP round-trip). Lexical/neighbor are
+> capped at 5 and 4. Bonus: vector and lexical search in `retrieveContextChunks` are
+> independent but awaited sequentially.
 
 ---
 
-### CR-09 🟠 Lexikalische Suche: Akronyme als Substring-Matches
+### CR-09 🟠 Lexical search: acronyms as substring matches
 
-**Datei:** `lib/search.ts:369,378-382,441`
+**File:** `lib/search.ts:369,378-382,441`
 
 ```ts
 const isAcronym = raw.length <= 4 && raw === raw.toUpperCase() && /[A-Z]/.test(raw);
@@ -422,96 +412,92 @@ const isAcronym = raw.length <= 4 && raw === raw.toUpperCase() && /[A-Z]/.test(r
 return terms.some((t) => content.includes(t));
 ```
 
-Akronyme ab 2 Zeichen werden behalten (z. B. `AI`), beim Pinning aber als
-Substring geprüft. `"ai"` matcht dann `"said"`, `"again"`, `"email"`, `"available"` …
-Dadurch werden in `finalizeContextHits()` beliebige Chunks als „lexical“ gepinnt
-und können relevante Fenster-Chunks verdrängen.
+Acronyms from 2 characters are kept (e.g. `AI`) but pinning checks them as substrings.
+`"ai"` then matches `"said"`, `"again"`, `"email"`, `"available"` … In
+`finalizeContextHits()` arbitrary chunks get pinned as “lexical” and can crowd out
+relevant window chunks.
 
 **Impact**
-Rauschender Kontext, potenziell schlechtere Antworten – besonders bei Acronym-Fragen
+Noisy context, potentially worse answers — especially on acronym questions
 (AI, HR, PR, SEO …).
 
-**Empfehlung**
-Wortgrenzen verwenden (`/\bai\b/i` bzw. mit Unicode-Property-Escapes) oder beim
-Pinning nur Terme mit Länge ≥ 3 zulassen und Akronyme separat behandeln.
+**Recommendation**
+Use word boundaries (`/\bai\b/i` or Unicode property escapes), or only allow terms
+with length ≥ 3 when pinning and treat acronyms separately.
 
-> **Zweitprüfung (Auto):** ✅ **bestätigt**. `searchChunksByTerms` filtert auf
-> Termlänge ≥ 5 und ist vom Acronym-Fall weniger betroffen; das Pinning in
-> `finalizeContextHits` / `hitMatchesQueryTerms` schon. UI-Starter-Prompts mit
-> „AI“ machen das im Normalbetrieb erreichbar.
+> **Second pass (Auto):** ✅ **confirmed**. `searchChunksByTerms` filters to term
+> length ≥ 5 and is less affected by the acronym case; pinning in
+> `finalizeContextHits` / `hitMatchesQueryTerms` is. UI starter prompts with “AI”
+> make this reachable in normal use.
 
 ---
 
-### CR-10 🟠 Lexical Recall nicht multilingual
+### CR-10 🟠 Lexical recall not multilingual
 
-**Datei:** `lib/search.ts:365`
+**File:** `lib/search.ts:365`
 
 ```ts
 queryText.match(/[A-Za-z0-9äöüÄÖÜß]+/g)
 ```
 
-Der System-Prompt (`lib/chat.ts:27`) verlangt explizit „Reply in the same language
-as the user's latest message“. Lexical Recall und Keyword-Pinning unterstützen aber
-nur lateinische Zeichen inkl. Umlaute. Französische Akzente (`é`, `à`), kyrillisch,
-griechisch, türkische Sonderzeichen etc. fallen komplett raus.
+The system prompt (`lib/chat.ts:27`) explicitly requires “Reply in the same language
+as the user's latest message”. Lexical recall and keyword pinning only support Latin
+characters including German umlauts. French accents (`é`, `à`), Cyrillic, Greek,
+Turkish specials, etc. drop out entirely.
 
 **Impact**
-Nicht-englische/deutsche Fragen verlieren die Hälfte der Retrieval-Strategie
-(Lexical-Pinning), was zu schlechteren Quellen führt – obwohl die Antwortsprache
-funktioniert.
+Non-English/German questions lose half of the retrieval strategy (lexical pinning),
+leading to worse sources — even though reply language still works.
 
-**Empfehlung**
+**Recommendation**
 
 ```ts
 queryText.match(/[\p{L}\p{N}]+/gu)
 ```
 
-> **Zweitprüfung (Auto):** ✅ **bestätigt**. Deutsche Umlaute sind bewusst drin —
-> gebrochen sind vor allem andere Sprachen. Vector-Retrieval (Gemini) bleibt
-> multilingual; nur die lexikalische Hälfte degradiert. Stopwords/Follow-up-
-> Patterns sind überwiegend Englisch (+ wenige DE-Acks).
+> **Second pass (Auto):** ✅ **confirmed**. German umlauts are intentional — mainly
+> other languages break. Vector retrieval (Gemini) stays multilingual; only the
+> lexical half degrades. Stopwords/follow-up patterns are mostly English (+ a few DE acks).
 
 ---
 
-### CR-11 🟠 Ingest nicht crash-sicher / nicht transaktional
+### CR-11 🟠 Ingest not crash-safe / not transactional
 
-**Dateien:** `lib/ingest/ingest.ts:63-69`, `lib/ingest/store.ts:68-83`
+**Files:** `lib/ingest/ingest.ts:63-69`, `lib/ingest/store.ts:68-83`
 
 ```ts
 const embedded = await embedChunks(drafts, embedder);
 await store.replaceChunks({ ... });
 ```
 
-Alle Embeddings werden im Speicher gehalten, erst am Ende wird geschrieben
-(`DELETE` + Einzel-`INSERT`s). Bricht der Prozess während Embedding oder Insert ab,
-ist der komplette Fortschritt verloren und der Video-Status bleibt ggf. auf
-`processing`/`failed`; bereits gelöschte/teilweise eingefügte Chunks sind nicht
-atomar.
+All embeddings are held in memory; writes happen only at the end (`DELETE` + individual
+`INSERT`s). If the process dies during embedding or insert, all progress is lost and
+the video status may stay `processing`/`failed`; already deleted / partially inserted
+chunks are not atomic.
 
-Der MVP-Plan fordert für Ingest ausdrücklich „kleine Batches + Pacing“ und
-„preferably checkpoint-resume“ (`BuddAI_MVP_Plan.md`, Decision 1.2). Checkpointing
-fehlt.
+The MVP plan explicitly asks for ingest “small batches + pacing” and “preferably
+checkpoint-resume” (`BuddAI_MVP_Plan.md`, Decision 1.2). Checkpointing is missing.
 
 **Impact**
-Lange Videos müssen bei jedem Fehler komplett neu embedded werden (Gemini-Kosten,
-Zeit, Rate-Limits). Teilzustände in der DB.
+Long videos must be fully re-embedded on every failure (Gemini cost, time, rate
+limits). Partial DB state.
 
-**Empfehlung**
-- Chunks batchweise direkt nach dem Embedding persistieren.
-- Resume-Punkt (z. B. `video_id` + `chunk_index`) speichern.
-- `replaceChunks` in eine Transaktion packen (oder `DELETE` + Batch-`INSERT` atomar).
+**Recommendation**
+- Persist chunks in batches right after embedding.
+- Store a resume point (e.g. `video_id` + `chunk_index`).
+- Wrap `replaceChunks` in a transaction (or atomic `DELETE` + batch `INSERT`).
 
-> **Zweitprüfung (Auto):** ✅ **bestätigt**, mit mildernder Nuance: Suche filtert
-> `status = 'ready'`, daher werden Partial-Chunks nicht ausgeliefert. Trotzdem:
-> Crash nach `DELETE` vernichtet gute Daten; Re-Ingest eines `ready`-Videos setzt
-> früh auf `processing` und nimmt es aus der Suche; kein `UNIQUE (video_id,
-> chunk_index)` → parallele Ingests können duplizieren. Checkpointing fehlt weiter.
+> **Second pass (Auto):** ✅ **confirmed**, with a mitigating nuance: search filters
+> `status = 'ready'`, so partial chunks are not served. Still: a crash after `DELETE`
+> destroys good data; re-ingesting a `ready` video flips to `processing` early and
+> removes it from search; no `UNIQUE (video_id, chunk_index)` → concurrent ingest can
+> duplicate. Checkpointing is still missing.
 
 ---
 
-### CR-12 🟠 `db-migrate`-SQL-Splitter fragil
+### CR-12 🟠 `db-migrate` SQL splitter is fragile
 
-**Datei:** `scripts/db-migrate.ts:19-23`
+**File:** `scripts/db-migrate.ts:19-23`
 
 ```ts
 const statements = schema
@@ -520,50 +506,49 @@ const statements = schema
   .filter((s) => s.length > 0);
 ```
 
-**Probleme**
-- Kommentar behauptet „split on semicolons outside of dollar quotes“ – es gibt
-  keinerlei Dollar-Quote-Behandlung.
-- `--` wird auch **innerhalb von String-Literalen** entfernt.
-- Statements ohne `;` + Newline-Kombination werden nicht getrennt.
-- Keine Migrations-Historie/Versionsverwaltung; Änderungen an bestehenden Tabellen
-  (`ALTER TABLE`) werden nicht abgedeckt.
+**Problems**
+- Comment claims “split on semicolons outside of dollar quotes” — there is no
+  dollar-quote handling at all.
+- `--` is also stripped **inside string literals**.
+- Statements without `;` + newline are not split.
+- No migration history/versioning; changes to existing tables (`ALTER TABLE`) are
+  not covered.
 
 **Impact**
-Für das aktuelle `schema.sql` funktioniert es; die nächste Migration (z. B.
-zusätzliche Spalte/Index) bricht oder wendet Statements falsch an.
+Works for the current `schema.sql`; the next migration (e.g. extra column/index)
+breaks or applies statements incorrectly.
 
-**Empfehlung**
-Ein Statement pro Datei unter `db/migrations/`, oder ein echtes Tool
-(Drizzle/Prisma/node-pg-migrate) bzw. `pg`-Client mit Multi-Statement-Query.
+**Recommendation**
+One statement per file under `db/migrations/`, or a real tool
+(Drizzle/Prisma/node-pg-migrate), or a `pg` client with multi-statement queries.
 
-> **Zweitprüfung (Auto):** ✅ **bestätigt** als latenter Bug. Aktuelles
-> `schema.sql` hat keine `$$`-Blöcke / keine `;` in Strings — heute grün. Nächste
-> Function-/DO-Migration würde mittendrin splitten. Keine Transaction um die
-> Statement-Liste.
+> **Second pass (Auto):** ✅ **confirmed** as a latent bug. Current `schema.sql` has
+> no `$$` blocks / no `;` in strings — green today. The next function/DO migration
+> would split mid-body. No transaction around the statement list.
 
 ---
 
-### CR-13 🟠 Eval-Test prüft echte Multi-Turn-Kette nicht
+### CR-13 🟠 Eval does not exercise the real multi-turn chain
 
-**Datei:** `scripts/eval-chat-followup.ts:12-25`
+**File:** `scripts/eval-chat-followup.ts:12-25`
 
-`chatTurn()` sendet nur `message`, `priorUserMessage` und `priorChunkIds`. Die
-Server-Antwort enthält im `done`-Event eine `interactionId`
-(`app/api/chat/route.ts:210-216`), die die **echte** Multi-Turn-Kette via
-`previous_interaction_id` steuert. Der Eval liest sie nie und sendet sie nie zurück.
+`chatTurn()` only sends `message`, `priorUserMessage`, and `priorChunkIds`. The server
+response includes an `interactionId` in the `done` event
+(`app/api/chat/route.ts:210-216`) that drives the **real** multi-turn chain via
+`previous_interaction_id`. The eval never reads or sends it back.
 
 **Impact**
-Der Test suggeriert, die Multi-Turn-Kette zu prüfen, testet aber nur die
-Chunk-Reuse-Logik. Regressionen in `previous_interaction_id`, im Restart-Verhalten
-oder in der Interaktions-Historie bleiben unentdeckt.
+The test pretends to cover the multi-turn chain but only tests chunk-reuse logic.
+Regressions in `previous_interaction_id`, restart behavior, or interaction history
+go undetected.
 
-Zusätzlich tote Variablen: `t2blob` (`:80`) wird berechnet, aber nie verwendet;
-`reuseHint` (`:16,62`) ist immer `""`.
+Also dead variables: `t2blob` (`:80`) is computed but never used; `reuseHint`
+(`:16,62`) is always `""`.
 
-**Empfehlung**
+**Recommendation**
 
 ```ts
-// done-Event auswerten und im nächsten Turn mitsenden
+// parse done event and send on next turn
 if (event === "done" && typeof payload.interactionId === "string") {
   interactionId = payload.interactionId;
 }
@@ -571,42 +556,40 @@ if (event === "done" && typeof payload.interactionId === "string") {
 body: JSON.stringify({ ..., previousInteractionId: interactionId })
 ```
 
-Tote Felder entfernen.
+Remove dead fields.
 
-> **Zweitprüfung (Auto):** ✅ **bestätigt**. Jeder Turn startet damit eine frische
-> Gemini-Conversation. Zusätzlich: URL hardcodiert auf `localhost:3000`;
-> `retrieval_mode` wird über SSE nicht exponiert — Chunk-Reuse von T3→T2 ist vom
-> Client/Eval her schwer zu asserten.
+> **Second pass (Auto):** ✅ **confirmed**. Every turn therefore starts a fresh Gemini
+> conversation. Also: URL hardcoded to `localhost:3000`; `retrieval_mode` is not
+> exposed over SSE — asserting T3→T2 chunk reuse from client/eval is hard.
 
 ---
 
-### CR-14 🟠 Client ohne Abort/Cleanup
+### CR-14 🟠 Client has no abort/cleanup
 
-**Datei:** `components/chat-panel.tsx:338-355` (Fetch ab `:252`)
+**File:** `components/chat-panel.tsx:338-355` (fetch from `:252`)
 
-Der `while (true) { await reader.read() }`-Loop hat keinen `AbortController` und
-kein Cleanup. Bei Navigation/Unmount läuft der Stream weiter; `setMessages` wird
-auf einer unmounted Component aufgerufen. Ein hängender/langsamer Turn kann vom
-Nutzer nicht abgebrochen werden.
+The `while (true) { await reader.read() }` loop has no `AbortController` and no
+cleanup. On navigation/unmount the stream keeps running; `setMessages` is called on an
+unmounted component. The user cannot cancel a hung/slow turn.
 
 **Impact**
-Speicher-/Netzwerkressourcen bleiben hängen; React-Warnungen; keine Cancel-UX.
+Memory/network resources linger; React warnings; no cancel UX.
 
-**Empfehlung**
-`AbortController` pro Request erzeugen, `signal` an `fetch` übergeben und in einem
-`useEffect`-Cleanup bzw. bei neuem Send `abort()` aufrufen. Im `catch`
-`AbortError` gesondert (still) behandeln.
+**Recommendation**
+Create an `AbortController` per request, pass `signal` to `fetch`, and `abort()` in a
+`useEffect` cleanup or on a new send. Handle `AbortError` specially (silently) in
+`catch`.
 
-> **Zweitprüfung (Auto):** ✅ **bestätigt**. Kein `AbortController`/`signal` in
-> `components`/`app`/`lib`. `busy` verhindert parallele Sends — Impact vor allem
-> Unmount/Navigation. Server-Seite parallel: **CR-28** (kein `cancel()` am
+> **Second pass (Auto):** ✅ **confirmed**. No `AbortController`/`signal` in
+> `components`/`app`/`lib`. `busy` blocks concurrent sends — impact is mainly
+> unmount/navigation. Server-side counterpart: **CR-28** (no `cancel()` on the
 > ReadableStream).
 
 ---
 
-### CR-15 🟠 Fehlerpfad hinterlässt inkonsistenten Chat-State
+### CR-15 🟠 Error path leaves inconsistent chat state
 
-**Datei:** `components/chat-panel.tsx:349-354` (Kontext `:230-238`)
+**File:** `components/chat-panel.tsx:349-354` (context `:230-238`)
 
 ```ts
 } catch (err) {
@@ -615,32 +598,29 @@ Speicher-/Netzwerkressourcen bleiben hängen; React-Warnungen; keine Cancel-UX.
 }
 ```
 
-Bei einem Stream-Fehler wird nur die Assistant-Nachricht entfernt. Die soeben
-gesendete **User-Nachricht bleibt** ohne Antwort stehen. `previousInteractionId`
-wird nicht zurückgesetzt, und der nächste `sendMessage()` nimmt die fehlgeschlagene
-User-Nachricht als `priorUserMessage` (`:230-232`).
+On a stream error only the assistant message is removed. The just-sent **user message
+stays** unanswered. `previousInteractionId` is not reset, and the next `sendMessage()`
+uses the failed user message as `priorUserMessage` (`:230-232`).
 
 **Impact**
-Nach einem Fehler kann die nächste Anfrage mit falschem Kontext angereichert
-werden; die UI zeigt eine unbeantwortete Nachricht ohne Retry-Möglichkeit.
+After an error the next request can be enriched with the wrong context; the UI shows
+an unanswered message with no retry.
 
-**Empfehlung**
-Fehlerzustand an der Assistant-/User-Nachricht markieren, Retry-Button anbieten und
-`previousInteractionId` bewusst behandeln (beibehalten oder zurücksetzen, je nach
-Fehlerart).
+**Recommendation**
+Mark error state on the assistant/user message, offer a retry button, and handle
+`previousInteractionId` deliberately (keep or reset depending on error type).
 
-> **Zweitprüfung (Auto):** ⚠️ **teilweise bestätigt**. User-Nachricht bleibt +
-> wird als `priorUserMessage` wiederverwendet: korrekt. Dass `previousInteractionId`
-> **nicht** zurückgesetzt wird, ist eher **richtig** (letzter erfolgreicher
-> Gemini-Thread; die fehlgeschlagene Turn-ID kam nie beim Client an). Das echte
-> Problem ist die Paarung „fehlgeschlagene User-Message + ältere `priorChunkIds`“
-> und fehlender Retry / Input bereits geleert.
+> **Second pass (Auto):** ⚠️ **partially confirmed**. User message stays and is reused
+> as `priorUserMessage`: correct. Not resetting `previousInteractionId` is actually
+> **right** (last successful Gemini thread; the failed turn id never reached the
+> client). The real issue is pairing “failed user message + older `priorChunkIds`”
+> plus missing retry / input already cleared.
 
 ---
 
-### CR-16 🟡 Avatar rendert Icon nie
+### CR-16 🟡 Avatar never renders icon
 
-**Datei:** `components/chat-panel.tsx:388-392`
+**File:** `components/chat-panel.tsx:388-392`
 
 ```tsx
 <Avatar className="size-12" size="lg">
@@ -650,12 +630,11 @@ Fehlerart).
 </Avatar>
 ```
 
-Bei gesetztem `buddy.icon` wird **nichts** gerendert – der Avatar bleibt leer.
-`AvatarImage` wird nirgends importiert/verwendet. Aktuell unkritisch, weil der Seed
-`icon = NULL` setzt; sobald Icons kommen (laut Plan später vorgesehen), bricht die
-UI still.
+When `buddy.icon` is set, **nothing** is rendered — the avatar stays empty.
+`AvatarImage` is never imported/used. Currently harmless because the seed sets
+`icon = NULL`; once icons arrive (planned later), the UI fails silently.
 
-**Empfehlung**
+**Recommendation**
 
 ```tsx
 <Avatar className="size-12" size="lg">
@@ -664,14 +643,14 @@ UI still.
 </Avatar>
 ```
 
-> **Zweitprüfung (Auto):** ✅ **bestätigt** (latent). `AvatarImage` existiert in
-> `components/ui/avatar.tsx`, wird im Chat-Panel nicht importiert. Seed: `icon = NULL`.
+> **Second pass (Auto):** ✅ **confirmed** (latent). `AvatarImage` exists in
+> `components/ui/avatar.tsx` but is not imported in the chat panel. Seed: `icon = NULL`.
 
 ---
 
-### CR-17 🟡 Fehlertyp über String-Match + internes Leak
+### CR-17 🟡 Error type via string match + internal leak
 
-**Dateien:** `lib/buddies.ts:20`, `app/api/buddies/system/route.ts:14`
+**Files:** `lib/buddies.ts:20`, `app/api/buddies/system/route.ts:14`
 
 ```ts
 throw new Error("no system buddy — run seed (1.3)");
@@ -679,40 +658,39 @@ throw new Error("no system buddy — run seed (1.3)");
 const status = message.includes("no system buddy") ? 404 : 500;
 ```
 
-**Probleme**
-- Fehlertyp wird über einen String-Vergleich erkannt (bricht bei Textänderung).
-- Die interne Meldung inkl. „run seed (1.3)“ wird an den Client geleakt.
+**Problems**
+- Error type is detected via string match (breaks if the text changes).
+- The internal message including “run seed (1.3)” is leaked to the client.
 
-**Empfehlung**
-Eigene Error-Klasse `SystemBuddyMissingError` (oder `NotFoundError`) werfen und per
-`instanceof` auf 404 mappen; nach außen eine neutrale Meldung senden.
+**Recommendation**
+Throw a dedicated `SystemBuddyMissingError` (or `NotFoundError`) and map via
+`instanceof` to 404; send a neutral message externally.
 
-> **Zweitprüfung (Auto):** ✅ **bestätigt**. Schlimmer: auch andere Errors (z. B.
-> fehlende `DATABASE_URL`) können über denselben Pfad als Raw-Message an den
-> Client gehen.
-
----
-
-### CR-18 🟡 Doppelte Typdefinitionen (Client/Server)
-
-**Dateien:** `components/chat-panel.tsx:22-37`, `lib/buddies.ts:3-8`, `app/api/chat/route.ts:175-183`
-
-`SystemBuddy` und `ChatSource` existieren jeweils separat auf Client und Server.
-Ändert sich das Server-Format (z. B. zusätzliches Feld, Umbenennung von `source`
-oder `chunkId`), merkt das TypeScript auf der anderen Seite nicht.
-
-**Empfehlung**
-Gemeinsames `lib/types.ts` (oder `app/api/types.ts`) mit `SystemBuddy`,
-`ChatSource`, `ChatRequest`, `SseEvent` und auf beiden Seiten importieren.
-
-> **Zweitprüfung (Auto):** ✅ **bestätigt**. `ChatSource` ist clientseitig typisiert;
-> server baut dieselbe Shape inline ohne Shared-Type.
+> **Second pass (Auto):** ✅ **confirmed**. Worse: other errors (e.g. missing
+> `DATABASE_URL`) can also reach the client as raw messages on the same path.
 
 ---
 
-### CR-19 🟡 Unschöner Event-Cast im `onKeyDown`
+### CR-18 🟡 Duplicate type definitions (client/server)
 
-**Datei:** `components/chat-panel.tsx:528-533`
+**Files:** `components/chat-panel.tsx:22-37`, `lib/buddies.ts:3-8`, `app/api/chat/route.ts:175-183`
+
+`SystemBuddy` and `ChatSource` each exist separately on client and server. If the
+server format changes (extra field, rename of `source` or `chunkId`), TypeScript on
+the other side will not notice.
+
+**Recommendation**
+Shared `lib/types.ts` (or `app/api/types.ts`) with `SystemBuddy`, `ChatSource`,
+`ChatRequest`, `SseEvent`, imported on both sides.
+
+> **Second pass (Auto):** ✅ **confirmed**. `ChatSource` is typed on the client;
+> the server builds the same shape inline without a shared type.
+
+---
+
+### CR-19 🟡 Ugly event cast in `onKeyDown`
+
+**File:** `components/chat-panel.tsx:528-533`
 
 ```tsx
 onKeyDown={(e) => {
@@ -723,41 +701,41 @@ onKeyDown={(e) => {
 }}
 ```
 
-Ein `KeyboardEvent` wird zu `FormEvent` gecastet, nur um `sendMessage(input)`
-aufzurufen. Das umgeht die Typsicherheit und ist unnötig.
+A `KeyboardEvent` is cast to `FormEvent` only to call `sendMessage(input)`. That
+bypasses type safety and is unnecessary.
 
-**Empfehlung**
-`void sendMessage(input);` direkt aufrufen (bzw. eine gemeinsame `send()`-Funktion).
+**Recommendation**
+Call `void sendMessage(input);` directly (or a shared `send()` helper).
 
-> **Zweitprüfung (Auto):** ✅ **bestätigt**. Reiner Style/Type-Hygiene-Punkt.
+> **Second pass (Auto):** ✅ **confirmed**. Pure style/type hygiene.
 
 ---
 
-### CR-20 🟡 Toter Code / ungenutzte Exporte & Dependencies
+### CR-20 🟡 Dead code / unused exports & dependencies
 
-**Dateien:** `lib/search.ts:54-56,621`, `package.json:24,29`,
+**Files:** `lib/search.ts:54-56,621`, `package.json:24,29`,
 `components/ui/input.tsx`, `components/ui/badge.tsx`
 
-- `isShortFollowUp()` ist nur ein ungenutzter Alias auf `isContinuingFollowUp()`.
-- Lint-Warning in `lib/search.ts:621`: `_s` ungenutzt (`map(({ _score: _s, ...hit }) => hit)`).
-- `lucide-react` wird nirgends importiert (`package.json:24`).
-- `Input` und `Badge`-Komponenten werden nirgends verwendet.
-- `clsx`/`tailwind-merge` werden nur von `lib/utils.ts` genutzt, das nur
-  `chat-panel.tsx` verwendet – der Rest nutzt das `cn`-Package.
+- `isShortFollowUp()` is only an unused alias of `isContinuingFollowUp()`.
+- Lint warning in `lib/search.ts:621`: unused `_s` (`map(({ _score: _s, ...hit }) => hit)`).
+- `lucide-react` is never imported (`package.json:24`).
+- `Input` and `Badge` components are unused.
+- `clsx`/`tailwind-merge` are only used by `lib/utils.ts`, which only
+  `chat-panel.tsx` uses — everyone else uses the `cn` package.
 
-**Empfehlung**
-Ungenutzte Exporte/Dependencies entfernen; vorher mit
-`npx depcheck` bzw. `knip` gegenprüfen. Ungenutzte shadcn-Komponenten können
-bewusst bleiben, sollten dann aber als Registry-Vorrat dokumentiert sein.
+**Recommendation**
+Remove unused exports/dependencies; verify with `npx depcheck` or `knip` first.
+Unused shadcn components may stay intentionally, but should then be documented as
+registry stock.
 
-> **Zweitprüfung (Auto):** ✅ **bestätigt** (ESLint: `_s`, `t2blob`). shadcn-
-> Vorrat (`Input`/`Badge`) bewusst behalten ok, wenn dokumentiert.
+> **Second pass (Auto):** ✅ **confirmed** (ESLint: `_s`, `t2blob`). Keeping shadcn
+> stock (`Input`/`Badge`) is fine if documented.
 
 ---
 
-### CR-21 🟡 Zwei `cn`-Implementierungen parallel
+### CR-21 🟡 Two parallel `cn` implementations
 
-**Dateien:** `lib/utils.ts:1-6` vs. `components/ui/*.tsx`
+**Files:** `lib/utils.ts:1-6` vs. `components/ui/*.tsx`
 
 ```ts
 // lib/utils.ts
@@ -766,82 +744,77 @@ import { twMerge } from "tailwind-merge";
 export function cn(...inputs: ClassValue[]) { return twMerge(clsx(inputs)); }
 ```
 
-Alle `components/ui/*` importieren dagegen `cn` aus dem `cn`-Package
-(`shadcn` base-nova). Damit gibt es zwei Merge-Engines im Projekt. Solange beide
-gleich funktionieren, ist das unsichtbar – bei Tailwind-v4-Sonderfällen können
-unterschiedliche Merge-Regeln aber zu abweichendem Styling führen.
+All `components/ui/*` import `cn` from the `cn` package (`shadcn` base-nova) instead.
+That means two merge engines in the project. As long as both behave the same it is
+invisible — but Tailwind v4 edge cases can produce divergent styling.
 
-**Empfehlung**
-Eine Quelle wählen. Da die UI-Komponenten aus der Registry kommen, bietet sich
-`cn` aus dem Package überall an; `lib/utils.ts` dann nur noch re-exportieren:
+**Recommendation**
+Pick one source. Since UI components come from the registry, use package `cn`
+everywhere; re-export from `lib/utils.ts`:
 
 ```ts
 export { cn } from "cn";
 ```
 
-und `clsx`/`tailwind-merge` entfernen (falls nirgends sonst gebraucht).
+and remove `clsx`/`tailwind-merge` if unused elsewhere.
 
-> **Zweitprüfung (Auto):** ✅ **bestätigt**. Konsolidierung sinnvoll, niedriger
-> Dringlichkeit.
+> **Second pass (Auto):** ✅ **confirmed**. Consolidation is sensible, low urgency.
 
 ---
 
-### CR-22 🟡 Robusteres Embed-Error-Handling + Client-Singleton
+### CR-22 🟡 Stronger embed error handling + client singleton
 
-**Datei:** `lib/embed.ts:27-33,60-77` (Vergleich: `lib/chat.ts:56-110`)
+**File:** `lib/embed.ts:27-33,60-77` (compare: `lib/chat.ts:56-110`)
 
-`isRateLimited()` prüft nur `err.status` und die Top-Level-Message. `lib/chat.ts`
-macht das deutlich gründlicher (`status`, `statusCode`, `cause`, `error.message`).
-Zudem werden im Embed-Pfad nur 429er retried, 5xx/Netzwerkfehler nicht.
+`isRateLimited()` only checks `err.status` and the top-level message. `lib/chat.ts`
+is much more thorough (`status`, `statusCode`, `cause`, `error.message`). The embed
+path also only retries 429s, not 5xx/network errors.
 
-`getClient()` erzeugt sowohl in `lib/embed.ts` als auch in `lib/chat.ts` bei jedem
-Aufruf eine neue `GoogleGenAI`-Instanz. Beim Ingest bedeutet das eine Instanz pro
-Batch.
+`getClient()` creates a new `GoogleGenAI` instance on every call in both
+`lib/embed.ts` and `lib/chat.ts`. For ingest that means one instance per batch.
 
 **Impact**
-Seltene, aber echte 429er können unerkannt durchrutschen; unnötige Client-Erzeugung.
+Rare but real 429s can slip through unrecognized; unnecessary client creation.
 
-**Empfehlung**
-Fehlererkennung aus `lib/chat.ts` in ein gemeinsames Util ziehen und beide Pfade
-nutzen; `GoogleGenAI` als Modul-Singleton cachen.
+**Recommendation**
+Extract error detection from `lib/chat.ts` into a shared util and use it on both
+paths; cache `GoogleGenAI` as a module singleton.
 
-> **Zweitprüfung (Auto):** ⚠️ **teilweise / Robustheitslücke**. Beide Hälften
-> (schwächere Detection + kein Singleton) sind faktisch korrekt; nichts bricht
-> heute hart. Der größere verwandte Punkt ist **CR-27** (Retry-Budget am Chat-
-> Pfad), nicht die Client-Instanziierung.
-
----
-
-### CR-23 🟡 `.txt`-Transcript-Loader praktisch tot, Repo-Bloat
-
-**Dateien:** `lib/ingest/transcript.ts:32-47`, `data/transcripts/`
-
-Der `.txt`-Zweig erzeugt synthetische Timestamps (`start = i`, `duration = 1`) –
-also fachlich falsche Quellenangaben. Er wird von keinem Seed-/Script-Pfad
-aufgerufen: `scripts/ingest.ts:115` und `scripts/count-chunks.ts:20-26` nutzen immer
-`.json`. Damit ist der Code tot und würde bei Nutzung falsche YouTube-Timestamps
-produzieren.
-
-Zusätzlich sind in `data/transcripts/` sowohl `.json` als auch `.txt` committed
-(5,8 MB), wobei die `.txt` nur den Header + eine lange Textzeile enthält und sich
-vollständig aus dem `.json` regenerieren lässt. Die `.json` sind mit `indent=2`
-aufgebläht (bis ~37k Zeilen für ein Video).
-
-**Empfehlung**
-Entweder `.txt`-Loader entfernen oder klar dokumentieren, dass er nur ein
-Notfall-Fallback ohne echte Timestamps ist (dann Quellen-UI entsprechend kennzeichnen).
-`data/transcripts/*.txt` aus dem Repo nehmen bzw. generierte Daten gitignoren und
-per `transcript:download` reproduzieren.
-
-> **Zweitprüfung (Auto):** ⚠️ **teilweise**. „Praktisch tot“ + synthetische
-> Timestamps: bestätigt. „Repo-Bloat“ relativ mild (~5,8 MB / 30 Dateien) — eher
-> Aufräumen als Performance-Thema.
+> **Second pass (Auto):** ⚠️ **partial / robustness gap**. Both halves (weaker
+> detection + no singleton) are factually correct; nothing hard-breaks today. The
+> larger related issue is **CR-27** (retry budget on the chat path), not client
+> instantiation.
 
 ---
 
-### CR-24 🟡 Modell-IDs werden nicht validiert
+### CR-23 🟡 `.txt` transcript loader effectively dead, repo bloat
 
-**Dateien:** `lib/chat.ts:5-6`, `lib/embed.ts:3`
+**Files:** `lib/ingest/transcript.ts:32-47`, `data/transcripts/`
+
+The `.txt` branch synthesizes timestamps (`start = i`, `duration = 1`) — i.e.
+factually wrong source citations. No seed/script path calls it:
+`scripts/ingest.ts:115` and `scripts/count-chunks.ts:20-26` always use `.json`.
+So the code is dead and would produce wrong YouTube timestamps if used.
+
+Also both `.json` and `.txt` are committed under `data/transcripts/` (5.8 MB); the
+`.txt` files are only a header + one long text line and can be fully regenerated from
+`.json`. The `.json` files are inflated with `indent=2` (up to ~37k lines per video).
+
+**Recommendation**
+Either remove the `.txt` loader or clearly document it as an emergency fallback
+without real timestamps (and mark the sources UI accordingly). Drop
+`data/transcripts/*.txt` from the repo or gitignore generated data and reproduce via
+`transcript:download`.
+
+> **Second pass (Auto):** ⚠️ **partial**. “Effectively dead” + synthetic timestamps:
+> confirmed. “Repo bloat” is relatively mild (~5.8 MB / 30 files) — cleanup more than
+> a performance issue.
+
+---
+
+### CR-24 🟡 Model IDs are not validated
+
+**Files:** `lib/chat.ts:5-6`, `lib/embed.ts:3`
 
 ```ts
 export const CHAT_MODEL = "gemini-3.5-flash-lite";
@@ -849,28 +822,27 @@ export const CHAT_MODEL_FALLBACKS = ["gemini-3.1-flash-lite"] as const;
 export const EMBEDDING_MODEL = "gemini-embedding-001";
 ```
 
-Die IDs sind hartkodiert und werden nirgends beim Start/Deploy geprüft. Ein Tippfehler
-oder eine API-Umbenennung fällt erst zur Laufzeit auf – dann als generischer
-„Buddy is busy“-Fehler, der die eigentliche Ursache verdeckt.
+IDs are hardcoded and never checked at startup/deploy. A typo or API rename only
+shows up at runtime — as a generic “Buddy is busy” error that hides the root cause.
 
-**Empfehlung**
-Beim Start (oder in einem Health-Check-Script) die Modelle einmal auflisten/validieren
-und einen klaren Fehler loggen. Alternativ via Env-Var konfigurierbar machen:
-`CHAT_MODEL` / `CHAT_MODEL_FALLBACKS` mit Default.
+**Recommendation**
+List/validate models once at startup (or in a health-check script) and log a clear
+error. Or make them configurable via env vars: `CHAT_MODEL` /
+`CHAT_MODEL_FALLBACKS` with defaults.
 
-> **Zweitprüfung (Auto):** ✅ **bestätigt**. Verstärkt durch **CR-26**: ein Model-
-> 404 kann als „chat too old“ Soft-Restart missverstanden werden, statt klar als
-> Konfigurationsfehler zu scheitern.
+> **Second pass (Auto):** ✅ **confirmed**. Amplified by **CR-26**: a model 404 can
+> be misread as a “chat too old” soft restart instead of failing clearly as a
+> configuration error.
 
 ---
 
-## 2b. Neue Findings (Zweitprüfung — Auto)
+## 2b. New findings (second pass — Auto)
 
-> Dieser Abschnitt existiert **nur** in der Zweitprüfung. IDs CR-25–CR-30.
+> This section exists **only** in the second pass. IDs CR-25–CR-30.
 
-### CR-25 🔴 Beliebiger `buddyId` ohne Auth/Ownership
+### CR-25 🔴 Arbitrary `buddyId` without auth/ownership
 
-**Datei:** `app/api/chat/route.ts:120-123` (+ Retrieval/`getChunksByIds`)
+**File:** `app/api/chat/route.ts:120-123` (+ retrieval / `getChunksByIds`)
 
 ```ts
 const buddyId =
@@ -880,26 +852,25 @@ const buddyId =
 ```
 
 **Problem**
-Der Client steuert `buddyId`. Der Server prüft nur „non-empty string“ und castet
-`::uuid` — **keine Auth, kein Ownership, kein `kind`-Check**. Jeder Caller kann
-Chunks eines beliebigen Buddies lesen (über Search/Reuse); `sources` liefern
-Excerpts zurück.
+The client controls `buddyId`. The server only checks “non-empty string” and casts
+`::uuid` — **no auth, no ownership, no `kind` check**. Any caller can read chunks
+for any buddy (via search/reuse); `sources` return excerpts.
 
 **Impact**
-Heute (nur System-Buddy) begrenzt. Sobald User-Buddies existieren: direkter
-Cross-Tenant-Lesezugriff. Ungültige UUIDs → Postgres-Fehler → 500 (siehe CR-06).
+Limited today (system buddy only). Once user buddies exist: direct cross-tenant read
+access. Invalid UUIDs → Postgres error → 500 (see CR-06).
 
-**Empfehlung**
-Client-`buddyId` ignorieren und immer System-Buddy nutzen, **oder** Ownership/
-Session binden + UUID-Regex. Vor Multi-Buddy-Launch zwingend.
+**Recommendation**
+Ignore client `buddyId` and always use the system buddy, **or** bind ownership/
+session + UUID regex. Mandatory before multi-buddy launch.
 
-> **Zweitprüfung (Auto):** neu · Priorität vor User-Buddy-Features.
+> **Second pass (Auto):** new · prioritize before user-buddy features.
 
 ---
 
-### CR-26 🟠 `isExpiredInteractionError` zu breit
+### CR-26 🟠 `isExpiredInteractionError` too broad
 
-**Datei:** `lib/chat.ts:112-122`
+**File:** `lib/chat.ts:112-122`
 
 ```ts
 if (status === 404) return true;
@@ -911,26 +882,26 @@ return (
 ```
 
 **Problem**
-Jeder HTTP-404 und jede Message mit „not found“ triggert Soft-Restart („Your
-previous chat is too old“), auch bei falscher Model-ID oder anderen Not-Found-
-Fehlern. Nutzer verliert Kontext; Ursache wird verschleiert.
+Any HTTP 404 and any message containing “not found” triggers soft restart
+(“Your previous chat is too old”), including a bad model ID or other not-found
+errors. The user loses context; the root cause is obscured.
 
 **Impact**
-Falsche UX-Diagnose; in Kombination mit CR-03/CR-24 schwer debugbar. Model-404
-auf dem Primary-Modell wird im Fallback-Loop nicht als „nächstes Modell“
-behandelt (nur Transient), sondern außen als Expired missverstanden.
+Wrong UX diagnosis; hard to debug together with CR-03/CR-24. A model 404 on the
+primary model is not treated as “try next model” in the fallback loop (only
+transient errors are) — it is misread as expired outside.
 
-**Empfehlung**
-Engere Heuristik (explizite Interaction-/previous_interaction-Fehlercodes oder
-Message-Patterns). Model-Not-Found separat behandeln und klar loggen.
+**Recommendation**
+Narrower heuristic (explicit interaction / previous_interaction error codes or
+message patterns). Handle model-not-found separately and log clearly.
 
-> **Zweitprüfung (Auto):** neu · eng verwandt mit Soft-Restart-Idee (Abschnitt 3).
+> **Second pass (Auto):** new · closely related to the soft-restart idea (section 3).
 
 ---
 
-### CR-27 🟠 Embed-Retry-Budget am Chat-Pfad (~270 s)
+### CR-27 🟠 Embed retry budget on the chat path (~270 s)
 
-**Datei:** `lib/embed.ts:59-81` (genutzt von `embedQuery` in `app/api/chat/route.ts`)
+**File:** `lib/embed.ts:59-81` (used by `embedQuery` in `app/api/chat/route.ts`)
 
 ```ts
 const maxAttempts = 8;
@@ -939,193 +910,191 @@ let delayMs = 6000;
 ```
 
 **Problem**
-Ingest-Backoff (8 Attempts, Delays 6→12→24→48→60→60→60 s ≈ **~270 s Sleep**) gilt
-auch für Live-Chat-`embedQuery`. Ein 429 vor dem Stream kann die Function Minuten
-blockieren — oft länger als Vercel-Default-Timeouts. DB-Insert und Rate-Limit-
-Token sind dann schon verbraucht.
+Ingest backoff (8 attempts, delays 6→12→24→48→60→60→60 s ≈ **~270 s sleep**) also
+applies to live-chat `embedQuery`. A 429 before the stream can block the function for
+minutes — often longer than Vercel default timeouts. The DB insert and rate-limit
+token are already consumed by then.
 
 **Impact**
-Hängende UI, Timeouts ohne Stream, unnötige Gemini-/DB-Kosten. Verstärkt CR-07.
+Hung UI, timeouts without a stream, unnecessary Gemini/DB cost. Amplifies CR-07.
 
-**Empfehlung**
-Getrennte Budgets: Chat 1–2 Retries / kurze Delays; Ingest behält langes Budget.
-Optional `embedQuery` eigener Wrapper.
+**Recommendation**
+Separate budgets: chat 1–2 retries / short delays; ingest keeps the long budget.
+Optional dedicated wrapper for `embedQuery`.
 
-> **Zweitprüfung (Auto):** neu · zusammen mit CR-07 priorisieren.
+> **Second pass (Auto):** new · prioritize together with CR-07.
 
 ---
 
-### CR-28 🟠 Kein Server-Cancel bei Client-Disconnect
+### CR-28 🟠 No server cancel on client disconnect
 
-**Datei:** `app/api/chat/route.ts:186-228` (ReadableStream ohne `cancel`)
+**File:** `app/api/chat/route.ts:186-228` (ReadableStream without `cancel`)
 
 **Problem**
-Der SSE-`ReadableStream` hat keinen `cancel()`-Handler; Request-`signal` wird
-nicht an Gemini durchgereicht. Bricht der Client ab (Navigation, Tab-Close,
-AbortController nach CR-14), läuft der Upstream-Stream weiter; DB-`UPDATE` und
-weitere Tokens fallen trotzdem an. `controller.enqueue` nach Close kann werfen.
+The SSE `ReadableStream` has no `cancel()` handler; the request `signal` is not
+passed through to Gemini. If the client aborts (navigation, tab close, AbortController
+after CR-14), the upstream stream keeps running; DB `UPDATE` and further tokens still
+accrue. `controller.enqueue` after close can throw.
 
 **Impact**
-Kosten bei Abbruch; Ressourcenlecks; noisy Errors im Stream-`catch`/`finally`.
+Cost on abort; resource leaks; noisy errors in stream `catch`/`finally`.
 
-**Empfehlung**
-`cancel()` am Stream; AbortSignal an Upstream wo möglich; nach Disconnect keine
-weiteren Gemini-/DB-Writes. Zusammen mit CR-14 (Client-Abort) fixen.
+**Recommendation**
+Add `cancel()` on the stream; pass AbortSignal upstream where possible; after
+disconnect do no further Gemini/DB writes. Fix together with CR-14 (client abort).
 
-> **Zweitprüfung (Auto):** neu · Server-Gegenstück zu CR-14.
+> **Second pass (Auto):** new · server counterpart to CR-14.
 
 ---
 
-### CR-29 🟡 Rate-Limit vor Body-Validierung verbraucht
+### CR-29 🟡 Rate limit consumed before body validation
 
-**Datei:** `app/api/chat/route.ts:72-85`
+**File:** `app/api/chat/route.ts:72-85`
 
 **Problem**
-`takeToken` läuft **vor** JSON-Parse und Message-Validierung. Kaputte Requests
-(ungültiges JSON, leere Message, zu langer Body) zählen gegen das IP-Limit und
-können legitime Nutzer blockieren — besonders zusammen mit spoofbarem XFF (CR-04).
+`takeToken` runs **before** JSON parse and message validation. Broken requests
+(invalid JSON, empty message, oversized body) count against the IP limit and can
+block legitimate users — especially with spoofable XFF (CR-04).
 
-**Empfehlung**
-Erst Body validieren (400er), dann Rate-Limit — oder Invalid-Requests nicht
-(bzw. getrennt/aggressiver) zählen.
+**Recommendation**
+Validate the body first (400s), then rate-limit — or do not count invalid requests
+(or count them separately/more aggressively).
 
-> **Zweitprüfung (Auto):** neu · kleines Ops-/Abuse-Detail zu CR-04/CR-06.
+> **Second pass (Auto):** new · small ops/abuse detail for CR-04/CR-06.
 
 ---
 
-### CR-30 🟡 Unindexierte lexical `LIKE`-Scans
+### CR-30 🟡 Unindexed lexical `LIKE` scans
 
-**Datei:** `lib/search.ts` (`searchChunksByTerms`, `lower(c.content) LIKE '%'||…`)
+**File:** `lib/search.ts` (`searchChunksByTerms`, `lower(c.content) LIKE '%'||…`)
 
 **Problem**
-Parametrisierte Queries → **kein** SQL-Injection. Aber `LIKE '%term%'` auf
-`lower(content)` ist ein Full Scan, bis zu 5× pro Chat-Request. Skaliert mit
-Corpusgröße linear schlecht.
+Parameterized queries → **no** SQL injection. But `LIKE '%term%'` on `lower(content)`
+is a full scan, up to 5× per chat request. Scales poorly linearly with corpus size.
 
-**Empfehlung**
-`pg_trgm` / GIN oder `tsvector`/Full-Text; oder Scoring stärker auf Vector legen
-und Lexical begrenzen.
+**Recommendation**
+`pg_trgm` / GIN or `tsvector`/full-text; or lean scoring more on vectors and bound
+lexical.
 
-> **Zweitprüfung (Auto):** neu · mittelfristig mit CR-08/CR-09.
-
----
-
-## 3. Was bereits gut gelöst ist
-
-- **Klare Trennung der Schichten:** Ingest (`lib/ingest/`) ist als Pipeline mit
-  Interfaces (`Embedder`, `IngestStore`) aufgebaut und dadurch testbar/austauschbar.
-- **SSE-Protokoll** (`sources` → `delta*` → `done`/`error`) ist serverseitig und
-  clientseitig konsistent umgesetzt; `consumeSseBuffer()` verarbeitet unvollständige
-  Frames korrekt über Chunk-Grenzen hinweg.
-- **Retrieval ist deutlich durchdachter als reine Vektorsuche:** Distanz-Bänder,
-  Cross-Video-Filter, Diversify, Forward-Expand und Lexical-Pinning sind sauber
-  gekapselt und einzeln exportiert. Die 44 Retrieval-Evals laufen grün.
-- **Soft-Restart** bei abgelaufener `previous_interaction_id` ist wie im Plan
-  umgesetzt (neuer Thread + freundlicher Hinweis, kein technischer Fehler).
-- **SQL ist durchgängig parametrisiert** (Tagged Templates, `::uuid`, `::vector`) –
-  keine erkennbaren Injection-Risiken.
-- **Next-16-spezifische Details** sind korrekt: `connection()` in der Buddy-Route
-  für Cache Components, `LayoutProps<"/">`, dynamische Route-Handler.
-- **Fehlerbehandlung im Chat-Stream** ist auf Client-Seite robust: Non-SSE-Antworten
-  werden als JSON-Fehler gelesen, `error`-Events werfen, fehlendes `done` wird erkannt.
-
-> **Zweitprüfung (Auto):** Positivliste fair und bestätigt. Ergänzungen:
-> - Kein XSS-Pfad gefunden (`react-markdown` ohne `rehype-raw`, kein
->   `dangerouslySetInnerHTML` in App-Code).
-> - Secrets nicht im Repo (`.env*` gitignored; nur `process.env`).
-> - Soft-Restart-**Idee** gut — Erkennung aber zu breit (**CR-26**).
+> **Second pass (Auto):** new · medium-term with CR-08/CR-09.
 
 ---
 
-## 4. Empfohlene Reihenfolge (Roadmap)
+## 3. What is already done well
 
-> **Zweitprüfung (Auto):** Reihenfolge des Erstreviews weitgehend übernommen;
-> CR-02-Schwere runter; CR-27 mit CR-07; CR-25 vor Multi-Buddy; CR-28 mit CR-14.
+- **Clear layering:** Ingest (`lib/ingest/`) is a pipeline with interfaces
+  (`Embedder`, `IngestStore`) and is therefore testable/swappable.
+- **SSE protocol** (`sources` → `delta*` → `done`/`error`) is consistent on server
+  and client; `consumeSseBuffer()` correctly handles incomplete frames across chunk
+  boundaries.
+- **Retrieval is much more thoughtful than pure vector search:** distance bands,
+  cross-video filter, diversify, forward-expand, and lexical pinning are cleanly
+  encapsulated and individually exported. The 44 retrieval evals are green.
+- **Soft restart** on expired `previous_interaction_id` matches the plan (new thread
+  + friendly notice, not a hard technical error).
+- **SQL is parameterized throughout** (tagged templates, `::uuid`, `::vector`) —
+  no obvious injection risks.
+- **Next 16 specifics** are correct: `connection()` in the buddy route for Cache
+  Components, `LayoutProps<"/">`, dynamic route handlers.
+- **Chat stream error handling** is solid on the client: non-SSE responses are read
+  as JSON errors, `error` events throw, missing `done` is detected.
 
-### Sofort (Quick Wins, < 1 h)
-1. **CR-02** Font-Fix (1 Zeile, sofort sichtbar) — *Schwere runter, Fix bleibt first.*
-2. **CR-05** Logging hinter `DEBUG_GEMINI` gaten.
-3. **CR-06** JSON/UUID-Validierung → 400.
-4. **CR-20** Lint-Warnings und offensichtliche tote Exporte entfernen.
-5. **CR-29** Rate-Limit erst nach Validierung *(neu, Auto)*.
-
-### Kurzfristig (1–2 Tage)
-6. **CR-01** Follow-up-Klassifikation korrigieren + neue Eval-Cases mit
-   `priorChunkIds`.
-7. **CR-03** Fallback nach erstem Delta unterbinden.
-8. **CR-04** Rate-Limit auf KV/Redis umstellen (vertrauenswürdige IP; Spoofing).
-9. **CR-07 + CR-27** `maxDuration` setzen **und** Chat-Embed-Retry-Budget trennen.
-10. **CR-13** Eval um echte `interactionId`-Kette erweitern.
-11. **CR-15/CR-14/CR-28** Chat-State/Cancel Client **und** Server-Disconnect.
-12. **CR-26** Expired-Interaction-Heuristik enger *(neu, Auto)*.
-13. **CR-25** `buddyId` ignorieren oder Ownership — spätestens vor User-Buddies.
-
-### Mittelfristig (Architektur/Performance)
-14. **CR-08** Batch-Inserts und Sammel-Queries.
-15. **CR-11** Checkpoint/Resume + Transaktion im Ingest.
-16. **CR-09/CR-10** Lexical Matching (Wortgrenzen, Unicode).
-17. **CR-12** Migrations-Setup auf belastbare Basis stellen.
-18. **CR-18/CR-21/CR-22** Typen und Utilities konsolidieren.
-19. **CR-30** Trigram/FTS für Lexical *(neu, Auto)*.
+> **Second pass (Auto):** Positive list is fair and confirmed. Additions:
+> - No XSS path found (`react-markdown` without `rehype-raw`, no
+>   `dangerouslySetInnerHTML` in app code).
+> - Secrets not in the repo (`.env*` gitignored; only `process.env`).
+> - Soft-restart **idea** is good — detection is too broad (**CR-26**).
 
 ---
 
-## 5. Anhang: ausgeführte Checks
+## 4. Recommended order (roadmap)
 
-### Erstreview
+> **Second pass (Auto):** Largely keeps the initial-review order; CR-02 severity
+> down; CR-27 with CR-07; CR-25 before multi-buddy; CR-28 with CR-14.
+
+### Immediate (quick wins, < 1 h)
+1. **CR-02** Font fix (one line, immediately visible) — *severity down, fix stays first.*
+2. **CR-05** Gate logging behind `DEBUG_GEMINI`.
+3. **CR-06** JSON/UUID validation → 400.
+4. **CR-20** Remove lint warnings and obvious dead exports.
+5. **CR-29** Rate-limit only after validation *(new, Auto)*.
+
+### Near term (1–2 days)
+6. **CR-01** Fix follow-up classification + new eval cases with `priorChunkIds`.
+7. **CR-03** Block fallback after the first delta.
+8. **CR-04** Move rate limit to KV/Redis (trusted IP; spoofing).
+9. **CR-07 + CR-27** Set `maxDuration` **and** split the chat embed retry budget.
+10. **CR-13** Extend eval with the real `interactionId` chain.
+11. **CR-15/CR-14/CR-28** Chat state/cancel on client **and** server disconnect.
+12. **CR-26** Narrow expired-interaction heuristic *(new, Auto)*.
+13. **CR-25** Ignore `buddyId` or enforce ownership — at latest before user buddies.
+
+### Medium term (architecture/performance)
+14. **CR-08** Batch inserts and combined queries.
+15. **CR-11** Checkpoint/resume + transaction in ingest.
+16. **CR-09/CR-10** Lexical matching (word boundaries, Unicode).
+17. **CR-12** Put migrations on a solid footing.
+18. **CR-18/CR-21/CR-22** Consolidate types and utilities.
+19. **CR-30** Trigram/FTS for lexical *(new, Auto)*.
+
+---
+
+## 5. Appendix: checks run
+
+### Initial review
 
 ```bash
-npx tsc --noEmit                 # 0 Fehler
-npx eslint                       # 0 Errors, 2 Warnings
-npx next build                   # erfolgreich, alle Routen wie erwartet
+npx tsc --noEmit                 # 0 errors
+npx eslint                       # 0 errors, 2 warnings
+npx next build                   # succeeded, all routes as expected
 ```
 
-**ESLint-Warnings im Detail**
+**ESLint warnings in detail**
 
 ```
 lib/search.ts:621:21        '_s' is defined but never used
 scripts/eval-chat-followup.ts:80:9  't2blob' is assigned a value but never used
 ```
 
-**Reproduktion CR-01**
+**CR-01 reproduction**
 
 ```bash
 npx tsx -e "import { isContinuingFollowUp } from './lib/search.ts';
 for (const m of ['What is LTV?','What is CAC?','What is SaaS?','What is AI?']) \
   console.log(m, isContinuingFollowUp(m));"
-# → alle true (unerwartet)
+# → all true (unexpected)
 ```
 
-**Nachweis CR-02**
+**CR-02 evidence**
 
 ```bash
 grep -o -- '--font-sans:[^;}]*' .next/static/chunks/*.css
 # → --font-sans:var(--font-sans)
 ```
 
-### Zweitprüfung (Auto) — zusätzlich ausgeführt
+### Second pass (Auto) — also run
 
 ```bash
-# CR-01 erneut bestätigt
+# CR-01 reconfirmed
 npx tsx -e "import { isContinuingFollowUp } from './lib/search.ts';
 for (const m of ['What is LTV?','What is CAC?','What is SaaS?','What is AI?',
   'yes','tell me more','Why should I sell to rich people first?'])
   console.log(JSON.stringify(m), isContinuingFollowUp(m));"
 # → LTV/CAC/SaaS/AI/yes/tell me more = true
-# → lange neue Frage = false
+# → long new question = false
 
-npx eslint   # Warnings unverändert: _s, t2blob
+npx eslint   # warnings unchanged: _s, t2blob
 ```
 
-Code-Stellen für CR-03–CR-30 manuell gegen `lib/chat.ts`, `lib/embed.ts`,
-`lib/rate-limit.ts`, `lib/search.ts`, `app/api/chat/route.ts`,
-`components/chat-panel.tsx` gelesen und abgeglichen.
+Code for CR-03–CR-30 was manually read and checked against `lib/chat.ts`,
+`lib/embed.ts`, `lib/rate-limit.ts`, `lib/search.ts`, `app/api/chat/route.ts`,
+`components/chat-panel.tsx`.
 
-### Zweitprüfung — Kurzfazit
+### Second pass — short verdict
 
-| Kategorie | Ergebnis |
-|-----------|----------|
-| Erstreview CR-01–CR-24 falsch? | Nein — keines widersprochen |
-| Schwere/Nuance korrigiert | CR-02 ↓; CR-04/CR-07/CR-11 Nuancen; CR-15/22/23 teilweise |
-| Neu ergänzt | CR-25–CR-30 |
-| Review-Qualität Erstpass | Hoch; Lücken vor allem Auth/Ops/Disconnect/Embed-Budget |
+| Category | Result |
+|----------|--------|
+| Initial review CR-01–CR-24 wrong? | No — none contradicted |
+| Severity/nuance corrected | CR-02 ↓; CR-04/CR-07/CR-11 nuances; CR-15/22/23 partial |
+| Newly added | CR-25–CR-30 |
+| Initial-pass review quality | High; gaps mainly auth/ops/disconnect/embed budget |
