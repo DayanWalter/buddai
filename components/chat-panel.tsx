@@ -42,7 +42,6 @@ const STARTER_PROMPTS = [
   "What do you mean by speed as a company value?",
   "Which businesses sit on the Idiot Index?",
   "How do I find the bottleneck in my business?",
-  "How can I use AI to make more money instead of fearing it?",
 ] as const;
 
 function formatTimestamp(ms: number | null | undefined): string {
