@@ -1,22 +1,13 @@
 "use client";
 
 import { FormEvent, useEffect, useRef, useState } from "react";
+import { ArrowUp, Moon, Sun } from "lucide-react";
 import ReactMarkdown from "react-markdown";
 
+import { GitHubMark } from "@/components/github-mark";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
-import { Avatar, AvatarFallback } from "@/components/ui/avatar";
-import { Button } from "@/components/ui/button";
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardFooter,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
-import { Separator } from "@/components/ui/separator";
+import { Button, buttonVariants } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
-import { Textarea } from "@/components/ui/textarea";
 import { cn } from "@/lib/utils";
 
 type SystemBuddy = {
@@ -43,6 +34,17 @@ type ChatMessage = {
   sources?: ChatSource[];
 };
 
+const THEME_KEY = "buddai-theme";
+const GITHUB_REPO = "https://github.com/DayanWalter/buddai";
+
+const STARTER_PROMPTS = [
+  "Why should I sell to rich people first?",
+  "What do you mean by speed as a company value?",
+  "Which businesses sit on the Idiot Index?",
+  "How do I find the bottleneck in my business?",
+  "How can I use AI to make more money instead of fearing it?",
+] as const;
+
 function formatTimestamp(ms: number | null | undefined): string {
   if (ms == null || Number.isNaN(ms)) return "—";
   const totalSec = Math.max(0, Math.floor(ms / 1000));
@@ -68,14 +70,6 @@ function sourceLabel(s: ChatSource): string {
       : formatTimestamp(s.startMs);
   return `${s.title ?? s.source} · ${range} · ${s.source}`;
 }
-
-const STARTER_PROMPTS = [
-  "Why should I sell to rich people first?",
-  "What do you mean by speed as a company value?",
-  "Which businesses sit on the Idiot Index?",
-  "How do I find the bottleneck in my business?",
-  "How can I use AI to make more money instead of fearing it?",
-] as const;
 
 function TypingDots() {
   return (
@@ -172,6 +166,16 @@ function consumeSseBuffer(
   return rest;
 }
 
+function readStoredTheme(): "light" | "dark" {
+  if (typeof window === "undefined") return "light";
+  return window.localStorage.getItem(THEME_KEY) === "dark" ? "dark" : "light";
+}
+
+function applyTheme(theme: "light" | "dark") {
+  document.documentElement.classList.toggle("dark", theme === "dark");
+  window.localStorage.setItem(THEME_KEY, theme);
+}
+
 export function ChatPanel() {
   const [buddy, setBuddy] = useState<SystemBuddy | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -183,8 +187,17 @@ export function ChatPanel() {
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [sendError, setSendError] = useState<string | null>(null);
+  const [theme, setTheme] = useState<"light" | "dark">("light");
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const stickToBottomRef = useRef(true);
+
+  const active = messages.length > 0;
+
+  useEffect(() => {
+    const t = readStoredTheme();
+    setTheme(t);
+    applyTheme(t);
+  }, []);
 
   useEffect(() => {
     let cancelled = false;
@@ -218,6 +231,12 @@ export function ChatPanel() {
     if (!el) return;
     const distanceFromBottom = el.scrollHeight - el.scrollTop - el.clientHeight;
     stickToBottomRef.current = distanceFromBottom < 80;
+  }
+
+  function toggleTheme() {
+    const next = theme === "light" ? "dark" : "light";
+    setTheme(next);
+    applyTheme(next);
   }
 
   async function sendMessage(raw: string) {
@@ -359,114 +378,180 @@ export function ChatPanel() {
     await sendMessage(input);
   }
 
+  const shellHeader = (
+    <header className="border-border flex shrink-0 items-center justify-between border-b px-4 py-3 md:px-6">
+      <span className="text-sm font-semibold tracking-tight">BuddAI</span>
+      <div className="flex items-center gap-1">
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon-sm"
+          onClick={toggleTheme}
+          aria-label={theme === "light" ? "Switch to dark" : "Switch to light"}
+        >
+          {theme === "light" ? (
+            <Moon className="size-4" />
+          ) : (
+            <Sun className="size-4" />
+          )}
+        </Button>
+        <a
+          href={GITHUB_REPO}
+          target="_blank"
+          rel="noopener noreferrer"
+          aria-label="Source on GitHub"
+          className={buttonVariants({ variant: "ghost", size: "icon-sm" })}
+        >
+          <GitHubMark className="size-4" />
+        </a>
+      </div>
+    </header>
+  );
+
   if (loadError) {
     return (
-      <div className="mx-auto flex w-full max-w-3xl flex-1 items-center p-4">
-        <Alert variant="destructive" className="w-full">
-          <AlertTitle>Buddy unavailable</AlertTitle>
-          <AlertDescription>{loadError}</AlertDescription>
-        </Alert>
+      <div className="bg-background text-foreground flex h-full min-h-0 flex-1 flex-col">
+        {shellHeader}
+        <div className="mx-auto flex w-full max-w-2xl flex-1 items-center p-4">
+          <Alert variant="destructive" className="w-full">
+            <AlertTitle>Buddy unavailable</AlertTitle>
+            <AlertDescription>{loadError}</AlertDescription>
+          </Alert>
+        </div>
       </div>
     );
   }
 
   if (!buddy) {
     return (
-      <div className="mx-auto flex w-full max-w-3xl flex-1 flex-col gap-3 p-4">
-        <Skeleton className="h-10 w-48" />
-        <Skeleton className="h-64 w-full" />
-        <Skeleton className="h-24 w-full" />
+      <div className="bg-background text-foreground flex h-full min-h-0 flex-1 flex-col">
+        {shellHeader}
+        <div className="mx-auto flex w-full max-w-2xl flex-1 flex-col items-center justify-center gap-4 px-4">
+          <Skeleton className="h-10 w-56" />
+          <Skeleton className="h-5 w-72" />
+          <div className="grid w-full gap-2 sm:grid-cols-2">
+            <Skeleton className="h-14 w-full" />
+            <Skeleton className="h-14 w-full" />
+            <Skeleton className="h-14 w-full" />
+            <Skeleton className="h-14 w-full" />
+          </div>
+          <Skeleton className="h-28 w-full rounded-2xl" />
+        </div>
       </div>
     );
   }
 
-  const initials = (buddy.name || "B").slice(0, 1).toUpperCase();
+  const composer = (
+    <form
+      onSubmit={onSubmit}
+      className={cn(
+        "border-border bg-background flex w-full flex-col gap-2 rounded-2xl border p-3 shadow-sm",
+        active && "rounded-xl",
+      )}
+    >
+      <textarea
+        value={input}
+        onChange={(e) => setInput(e.target.value)}
+        placeholder="Ask Buddy about the videos…"
+        disabled={busy}
+        rows={active ? 2 : 3}
+        className="placeholder:text-muted-foreground min-h-[3rem] w-full resize-none bg-transparent text-sm outline-none disabled:opacity-60"
+        onKeyDown={(e) => {
+          if (e.key === "Enter" && !e.shiftKey) {
+            e.preventDefault();
+            void sendMessage(input);
+          }
+        }}
+      />
+      <div className="flex items-center justify-between gap-2">
+        {sendError ? (
+          <p className="text-destructive min-w-0 flex-1 truncate text-xs">
+            {sendError}
+          </p>
+        ) : (
+          <span />
+        )}
+        <Button
+          type="submit"
+          size="icon"
+          disabled={busy || !input.trim()}
+          className="size-9 shrink-0 rounded-full"
+          aria-label="Send"
+        >
+          <ArrowUp className="size-4" />
+        </Button>
+      </div>
+    </form>
+  );
 
   return (
-    <div className="mx-auto flex h-full min-h-0 w-full max-w-3xl flex-1 flex-col gap-4 p-4 md:p-6">
-      <header className="flex shrink-0 items-center gap-3">
-        <Avatar className="size-12" size="lg">
-          {buddy.icon ? null : (
-            <AvatarFallback className="text-sm">{initials}</AvatarFallback>
-          )}
-        </Avatar>
-        <div className="min-w-0">
-          <h1 className="text-lg font-medium tracking-tight">{buddy.name}</h1>
-          <p className="text-muted-foreground text-sm">
-            BuddAI — chat from video knowledge
-          </p>
-        </div>
-      </header>
+    <div className="bg-background text-foreground flex h-full min-h-0 flex-1 flex-col">
+      {shellHeader}
 
       {notice ? (
-        <Alert className="shrink-0">
-          <AlertTitle>Session</AlertTitle>
-          <AlertDescription>{notice}</AlertDescription>
-        </Alert>
+        <div className="border-border shrink-0 border-b px-4 py-2 md:px-6">
+          <Alert className="mx-auto max-w-2xl">
+            <AlertTitle>Session</AlertTitle>
+            <AlertDescription>{notice}</AlertDescription>
+          </Alert>
+        </div>
       ) : null}
 
-      <Card className="flex min-h-0 flex-1 flex-col overflow-hidden">
-        <CardHeader className="shrink-0 pb-2">
-          <CardTitle>Chat</CardTitle>
-          <CardDescription>
-            Ask about what&apos;s in the videos.
-          </CardDescription>
-        </CardHeader>
-        <Separator />
-        <CardContent className="flex min-h-0 flex-1 flex-col overflow-hidden p-0!">
+      {!active ? (
+        <div className="mx-auto flex w-full max-w-2xl flex-1 flex-col items-center justify-center gap-8 px-4 pb-24">
+          <div className="space-y-3 text-center">
+            <h1 className="text-3xl font-semibold tracking-tight md:text-4xl">
+              Ask your Buddy.
+            </h1>
+            <p className="text-muted-foreground text-base md:text-lg">
+              Chat grounded in video transcripts.
+            </p>
+          </div>
+          <div className="grid w-full gap-2 sm:grid-cols-2">
+            {STARTER_PROMPTS.map((prompt) => (
+              <button
+                key={prompt}
+                type="button"
+                disabled={busy}
+                onClick={() => void sendMessage(prompt)}
+                className="border-border hover:bg-muted/50 rounded-xl border px-3 py-3 text-left text-sm leading-snug transition-colors disabled:opacity-50"
+              >
+                {prompt}
+              </button>
+            ))}
+          </div>
+          {composer}
+        </div>
+      ) : (
+        <>
           <div
             ref={scrollRef}
             onScroll={onMessagesScroll}
-            className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto px-4 py-3"
+            className="mx-auto min-h-0 w-full max-w-2xl flex-1 overflow-x-hidden overflow-y-auto px-4 py-6"
           >
-            <div className="flex w-full min-w-0 flex-col gap-4">
-              {messages.length === 0 ? (
-                <div className="flex flex-col gap-3">
-                  <div className="bg-card w-full min-w-0 max-w-full rounded-lg border px-3 py-2 text-sm">
-                    <p className="mb-1 text-xs font-medium opacity-70">
-                      {buddy.name}
-                    </p>
-                    <p className="break-words whitespace-pre-wrap [overflow-wrap:anywhere] leading-relaxed">
-                      Hey — ask me about what I know from the videos.
-                    </p>
-                  </div>
-                  <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap">
-                    {STARTER_PROMPTS.map((prompt) => (
-                      <Button
-                        key={prompt}
-                        type="button"
-                        variant="outline"
-                        size="sm"
-                        disabled={busy}
-                        className="h-auto justify-start whitespace-normal text-left"
-                        onClick={() => void sendMessage(prompt)}
-                      >
-                        {prompt}
-                      </Button>
-                    ))}
-                  </div>
-                </div>
-              ) : null}
+            <div className="flex w-full min-w-0 flex-col gap-5">
               {messages.map((m) => (
                 <div
                   key={m.id}
                   className={cn(
                     "flex w-full min-w-0 flex-col gap-2",
-                    m.role === "user" ? "items-end pl-8" : "items-stretch pr-2",
+                    m.role === "user" ? "items-end" : "items-stretch",
                   )}
                 >
                   <div
                     className={cn(
-                      "w-full min-w-0 max-w-full rounded-lg border px-3 py-2 text-sm",
+                      "max-w-[92%] min-w-0 rounded-2xl px-3.5 py-2.5 text-sm leading-relaxed",
                       m.role === "user"
                         ? "bg-primary text-primary-foreground"
-                        : "bg-card",
+                        : "bg-muted/60",
                     )}
                   >
-                    <p className="mb-1 text-xs font-medium opacity-70">
-                      {m.role === "user" ? "You" : buddy.name}
-                    </p>
-                    <div className="break-words [overflow-wrap:anywhere] leading-relaxed">
+                    {m.role === "assistant" ? (
+                      <p className="text-muted-foreground mb-1 text-xs font-medium">
+                        {buddy.name}
+                      </p>
+                    ) : null}
+                    <div className="break-words [overflow-wrap:anywhere]">
                       {m.content ? (
                         m.role === "assistant" ? (
                           <MessageMarkdown content={m.content} />
@@ -481,18 +566,18 @@ export function ChatPanel() {
                   {m.role === "assistant" &&
                   m.sources &&
                   m.sources.length > 0 ? (
-                    <details className="border-border bg-secondary text-secondary-foreground w-full min-w-0 rounded-lg border px-3 py-2">
-                      <summary className="text-muted-foreground cursor-pointer text-xs font-medium select-none">
-                        Show sources ({m.sources.length})
+                    <details className="text-muted-foreground max-w-[92%] text-xs">
+                      <summary className="cursor-pointer select-none">
+                        Sources ({m.sources.length})
                       </summary>
-                      <ul className="mt-1.5 flex w-full min-w-0 list-none flex-col gap-1 p-0">
+                      <ul className="mt-1.5 flex list-none flex-col gap-1 p-0">
                         {m.sources.map((s, i) => (
                           <li key={`${m.id}-src-${i}`} className="min-w-0">
                             <a
                               href={youtubeTimestampUrl(s.source, s.startMs)}
                               target="_blank"
                               rel="noopener noreferrer"
-                              className="text-foreground break-words text-xs leading-relaxed underline-offset-2 hover:underline [overflow-wrap:anywhere]"
+                              className="text-foreground break-words underline-offset-2 hover:underline [overflow-wrap:anywhere]"
                             >
                               {sourceLabel(s)}
                             </a>
@@ -505,43 +590,11 @@ export function ChatPanel() {
               ))}
             </div>
           </div>
-        </CardContent>
-        <Separator />
-        <CardFooter className="flex shrink-0 flex-col gap-2 border-0 bg-transparent">
-          {sendError ? (
-            <Alert variant="destructive" className="w-full">
-              <AlertTitle>Error</AlertTitle>
-              <AlertDescription>{sendError}</AlertDescription>
-            </Alert>
-          ) : null}
-          <form
-            onSubmit={onSubmit}
-            className="flex w-full min-w-0 flex-col gap-2 sm:flex-row"
-          >
-            <Textarea
-              value={input}
-              onChange={(e) => setInput(e.target.value)}
-              placeholder="Message Buddy…"
-              disabled={busy}
-              rows={3}
-              className="min-h-[5rem] min-w-0 flex-1 resize-y"
-              onKeyDown={(e) => {
-                if (e.key === "Enter" && !e.shiftKey) {
-                  e.preventDefault();
-                  void onSubmit(e as unknown as FormEvent);
-                }
-              }}
-            />
-            <Button
-              type="submit"
-              disabled={busy || !input.trim()}
-              className="sm:self-end"
-            >
-              Send
-            </Button>
-          </form>
-        </CardFooter>
-      </Card>
+          <div className="border-border shrink-0 border-t px-4 py-3 md:px-6">
+            <div className="mx-auto max-w-2xl">{composer}</div>
+          </div>
+        </>
+      )}
     </div>
   );
 }
