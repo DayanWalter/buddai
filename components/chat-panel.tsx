@@ -378,31 +378,35 @@ export function ChatPanel() {
   }
 
   const shellHeader = (
-    <header className="border-border flex shrink-0 items-center justify-between border-b px-4 py-3 md:px-6">
-      <span className="text-sm font-semibold tracking-tight">BuddAI</span>
-      <div className="flex items-center gap-1">
-        <Button
-          type="button"
-          variant="ghost"
-          size="icon-sm"
-          onClick={toggleTheme}
-          aria-label={theme === "light" ? "Switch to dark" : "Switch to light"}
-        >
-          {theme === "light" ? (
-            <Moon className="size-4" />
-          ) : (
-            <Sun className="size-4" />
-          )}
-        </Button>
-        <a
-          href={GITHUB_REPO}
-          target="_blank"
-          rel="noopener noreferrer"
-          aria-label="Source on GitHub"
-          className={buttonVariants({ variant: "ghost", size: "icon-sm" })}
-        >
-          <GitHubMark className="size-4" />
-        </a>
+    <header className="border-border bg-card shrink-0 border-b">
+      <div className="mx-auto flex w-full max-w-2xl items-center justify-between px-4 py-3 md:px-6">
+        <span className="text-sm font-semibold tracking-tight">BuddAI</span>
+        <div className="flex items-center gap-1">
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon-sm"
+            onClick={toggleTheme}
+            aria-label={
+              theme === "light" ? "Switch to dark" : "Switch to light"
+            }
+          >
+            {theme === "light" ? (
+              <Moon className="size-4" />
+            ) : (
+              <Sun className="size-4" />
+            )}
+          </Button>
+          <a
+            href={GITHUB_REPO}
+            target="_blank"
+            rel="noopener noreferrer"
+            aria-label="Source on GitHub"
+            className={buttonVariants({ variant: "ghost", size: "icon-sm" })}
+          >
+            <GitHubMark className="size-4" />
+          </a>
+        </div>
       </div>
     </header>
   );
@@ -444,7 +448,7 @@ export function ChatPanel() {
     <form
       onSubmit={onSubmit}
       className={cn(
-        "border-border bg-background flex w-full flex-col gap-2 rounded-2xl border p-3 shadow-sm",
+        "border-border bg-card flex w-full flex-col gap-2 rounded-2xl border p-3 shadow-sm",
         active && "rounded-xl",
       )}
     >
@@ -513,7 +517,7 @@ export function ChatPanel() {
                 type="button"
                 disabled={busy}
                 onClick={() => void sendMessage(prompt)}
-                className="border-border hover:bg-muted/50 rounded-xl border px-3 py-3 text-left text-sm leading-snug transition-colors disabled:opacity-50"
+                className="border-border bg-card hover:border-foreground/20 rounded-xl border px-3 py-3 text-left text-sm leading-snug shadow-sm transition-colors disabled:opacity-50"
               >
                 {prompt}
               </button>
