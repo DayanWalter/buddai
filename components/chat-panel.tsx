@@ -1,7 +1,16 @@
 "use client";
 
 import { FormEvent, useEffect, useRef, useState } from "react";
-import { ArrowUp, Moon, Sun } from "lucide-react";
+import {
+  ArrowUp,
+  type LucideIcon,
+  Funnel,
+  Gem,
+  Moon,
+  Scale,
+  Sun,
+  Zap,
+} from "lucide-react";
 import ReactMarkdown from "react-markdown";
 
 import { GitHubMark } from "@/components/github-mark";
@@ -37,12 +46,32 @@ type ChatMessage = {
 const THEME_KEY = "buddai-theme";
 const GITHUB_REPO = "https://github.com/DayanWalter/buddai";
 
-const STARTER_PROMPTS = [
-  "Why should I sell to rich people first?",
-  "What do you mean by speed as a company value?",
-  "Which businesses sit on the Idiot Index?",
-  "How do I find the bottleneck in my business?",
-] as const;
+const STARTER_PROMPTS: ReadonlyArray<{
+  label: string;
+  prompt: string;
+  icon: LucideIcon;
+}> = [
+  {
+    label: "Sell to rich people first",
+    prompt: "Why should I sell to rich people first?",
+    icon: Gem,
+  },
+  {
+    label: "Speed as a company value",
+    prompt: "What do you mean by speed as a company value?",
+    icon: Zap,
+  },
+  {
+    label: "Businesses on the Idiot Index",
+    prompt: "Which businesses sit on the Idiot Index?",
+    icon: Scale,
+  },
+  {
+    label: "Find the bottleneck",
+    prompt: "How do I find the bottleneck in my business?",
+    icon: Funnel,
+  },
+];
 
 function formatTimestamp(ms: number | null | undefined): string {
   if (ms == null || Number.isNaN(ms)) return "—";
@@ -511,15 +540,19 @@ export function ChatPanel() {
             </p>
           </div>
           <div className="grid w-full gap-2 sm:grid-cols-2">
-            {STARTER_PROMPTS.map((prompt) => (
+            {STARTER_PROMPTS.map(({ label, prompt, icon: Icon }) => (
               <button
                 key={prompt}
                 type="button"
                 disabled={busy}
                 onClick={() => void sendMessage(prompt)}
-                className="border-border bg-card hover:border-foreground/20 rounded-xl border px-3 py-3 text-left text-sm leading-snug shadow-sm transition-colors disabled:opacity-50"
+                className="border-border bg-card hover:border-foreground/20 flex items-center gap-2.5 rounded-xl border px-3 py-3 text-left text-sm leading-snug shadow-sm transition-colors disabled:opacity-50"
               >
-                {prompt}
+                <Icon
+                  className="text-muted-foreground size-4 shrink-0"
+                  aria-hidden
+                />
+                <span>{label}</span>
               </button>
             ))}
           </div>
