@@ -3,6 +3,7 @@
 **Date (initial review):** 2026-12-08  
 **Date (second pass):** 2026-12-08  
 **Date (third pass):** 2026-12-08  
+**Date (status update):** 2026-12-09  
 **Scope:** entire repository (`app/`, `components/`, `lib/`, `db/`, `scripts/`)  
 **Base commit:** `c945a8d`  
 
@@ -11,10 +12,12 @@
 | Initial review | OpenCode | DeepSeek v4.1 Flash |
 | Second pass | Grok Build | Auto |
 | Third pass | Grok Build | Grok 4.7 Extra High Fast |
+| Status update | — | — |
 
 **Initial review (OpenCode, DeepSeek v4.1 Flash):** findings CR-01–CR-24.  
 **Second pass (Grok Build, Auto):** verified CR-01–CR-24 against the current code; added nuances, severity corrections, and new findings CR-25–CR-30.  
-**Third pass (Grok Build, Grok 4.7 Extra High Fast):** re-read the code behind CR-01–CR-30. Second pass holds, except the runtime story in **CR-26** and the “soft restart works” note in section 3. Added CR-31–CR-32.
+**Third pass (Grok Build, Grok 4.7 Extra High Fast):** re-read the code behind CR-01–CR-30. Second pass holds, except the runtime story in **CR-26** and the “soft restart works” note in section 3. Added CR-31–CR-32.  
+**Status update (2026-12-09):** only **CR-02** changed — font wiring is fixed; Geist is applied. No other findings re-checked.
 
 > **How to read this doc:** Sections and findings from the initial review are preserved.
 > Blocks labeled **`Second pass (Auto)`** are follow-up comments from Grok Build
@@ -22,6 +25,7 @@
 > from that pass. Blocks labeled **`Third pass`** are from Grok Build with
 > Grok 4.7 Extra High Fast and correct or extend the second pass.
 > **Section 2c** is the third-pass contradiction plus new findings.
+> **`Status update`** marks fixes landed after the third pass without a full re-review.
 
 ---
 
@@ -63,7 +67,7 @@ Build, TypeScript (strict), and ESLint all pass. The issues found are therefore 
 | ID | Severity (initial) | Title | File | Second pass |
 |----|--------------------|-------|------|-------------|
 | CR-01 | 🔴 High | Short new questions misclassified as follow-ups | `lib/search.ts` | ✅ confirmed |
-| CR-02 | 🔴 High → **🟠 Medium** | Font wiring broken (Geist never applied) | `app/globals.css`, `app/layout.tsx` | ✅ confirmed, severity ↓ |
+| CR-02 | 🔴 High → **🟠 Medium** | Font wiring broken (Geist never applied) | `app/globals.css`, `app/layout.tsx` | ✅ confirmed, severity ↓ · **✅ fixed 2026-12-09** |
 | CR-03 | 🔴 High | Model fallback can duplicate streamed text | `lib/chat.ts` | ✅ confirmed |
 | CR-04 | 🔴 High | Rate limit ineffective on Vercel + memory leak | `lib/rate-limit.ts` | ✅ confirmed, nuance |
 | CR-05 | 🔴 High | Full chat/transcript payload logged in production | `app/api/chat/route.ts` | ✅ confirmed |
@@ -218,6 +222,10 @@ Alternative: set `variable: "--font-sans"` in the layout and leave the theme lin
 > (🟡 is fine for MVP correctness). Clear bug and a one-line fix — still a quick win.
 > No wrong answers, no cost, no privacy issue. “High” is overstated relative to
 > CR-01/CR-03/CR-05.
+
+> **Status update (2026-12-09):** ✅ **fixed.** `app/globals.css` now maps
+> `--font-sans` / `--font-heading` to `var(--font-geist-sans)` (and keeps a
+> `:root` fallback stack). Geist is applied; this finding is closed.
 
 ---
 
@@ -1139,7 +1147,7 @@ there the turn never finished; here it did.
 | CR-15 | ⚠️ Partial rating stands. Not clearing `previousInteractionId` is correct. Add CR-32 for the post-success wipe. |
 | CR-25 | ✅ Client `buddyId` is only checked as a non-empty string. `buddies.owner_id` and `kind` exist in the schema and are never read on the chat path. 🔴 is the right gate **before user buddies**. Today there is one public system buddy and the corpus is the product, so this is not a current cross-tenant breach. `priorChunkIds` plus a short ack (`"yes"`) already loads arbitrary chunk ids for that buddy (6 per request). |
 | CR-27 | ✅ Sleep budget is exactly 6+12+24+48+60+60+60 = **270 s**, and only after seven recognized 429s. A single 429 sleeps 6 s. Either way the chat path should not share the ingest budget. `maxDuration` without that split does not help. |
-| CR-02, CR-05, CR-06, CR-16–CR-24, CR-28–CR-30 | ✅ No contradiction. CR-02 stays Medium: `html { @apply font-sans; }` uses the self-referential `--font-sans`; `--font-geist-sans` is still unused. Mono wiring is fine. |
+| CR-02, CR-05, CR-06, CR-16–CR-24, CR-28–CR-30 | ✅ No contradiction at third pass. **CR-02 later fixed (2026-12-09):** `@theme` and `:root` now use `var(--font-geist-sans)`. Mono wiring was already fine. |
 
 ---
 
@@ -1187,30 +1195,34 @@ there the turn never finished; here it did.
 > “narrow CR-26” on its own — the helper is unreachable until errors keep their
 > original status. CR-32 rides with CR-15.
 
+> **Status update (2026-12-09):** **CR-02** done; renumber Immediate items.
+
+### Done
+- **CR-02** Font wiring — fixed 2026-12-09 (`--font-sans` → `var(--font-geist-sans)`).
+
 ### Immediate (quick wins, < 1 h)
-1. **CR-02** Font fix (one line, immediately visible) — *severity down, fix stays first.*
-2. **CR-05** Gate logging behind `DEBUG_GEMINI`.
-3. **CR-06** JSON/UUID validation → 400.
-4. **CR-20** Remove lint warnings and obvious dead exports.
-5. **CR-29** Rate-limit only after validation *(new, Auto)*.
+1. **CR-05** Gate logging behind `DEBUG_GEMINI`.
+2. **CR-06** JSON/UUID validation → 400.
+3. **CR-20** Remove lint warnings and obvious dead exports.
+4. **CR-29** Rate-limit only after validation *(new, Auto)*.
 
 ### Near term (1–2 days)
-6. **CR-01** Fix follow-up classification + new eval cases with `priorChunkIds`.
-7. **CR-03 + CR-31** Block model fallback after the first delta, and stop rewriting non-429 create errors as “high demand” so expired threads actually restart.
-8. **CR-04** Move rate limit to KV/Redis (trusted IP; spoofing).
-9. **CR-07 + CR-27** Set `maxDuration` **and** split the chat embed retry budget.
-10. **CR-13** Extend eval with the real `interactionId` chain.
-11. **CR-15/CR-32/CR-14/CR-28** Chat state on error (including a finished answer), cancel on client **and** server disconnect.
-12. **CR-26** Narrow the expired-interaction heuristic **after** CR-31, once the original error is visible *(not a standalone fix)*.
-13. **CR-25** Ignore `buddyId` or enforce ownership — at latest before user buddies.
+5. **CR-01** Fix follow-up classification + new eval cases with `priorChunkIds`.
+6. **CR-03 + CR-31** Block model fallback after the first delta, and stop rewriting non-429 create errors as “high demand” so expired threads actually restart.
+7. **CR-04** Move rate limit to KV/Redis (trusted IP; spoofing).
+8. **CR-07 + CR-27** Set `maxDuration` **and** split the chat embed retry budget.
+9. **CR-13** Extend eval with the real `interactionId` chain.
+10. **CR-15/CR-32/CR-14/CR-28** Chat state on error (including a finished answer), cancel on client **and** server disconnect.
+11. **CR-26** Narrow the expired-interaction heuristic **after** CR-31, once the original error is visible *(not a standalone fix)*.
+12. **CR-25** Ignore `buddyId` or enforce ownership — at latest before user buddies.
 
 ### Medium term (architecture/performance)
-14. **CR-08** Batch inserts and combined queries.
-15. **CR-11** Checkpoint/resume + transaction in ingest.
-16. **CR-09/CR-10** Lexical matching (word boundaries, Unicode).
-17. **CR-12** Put migrations on a solid footing.
-18. **CR-18/CR-21/CR-22** Consolidate types and utilities.
-19. **CR-30** Trigram/FTS for lexical *(new, Auto)*.
+13. **CR-08** Batch inserts and combined queries.
+14. **CR-11** Checkpoint/resume + transaction in ingest.
+15. **CR-09/CR-10** Lexical matching (word boundaries, Unicode).
+16. **CR-12** Put migrations on a solid footing.
+17. **CR-18/CR-21/CR-22** Consolidate types and utilities.
+18. **CR-30** Trigram/FTS for lexical *(new, Auto)*.
 
 ---
 
@@ -1240,11 +1252,19 @@ for (const m of ['What is LTV?','What is CAC?','What is SaaS?','What is AI?']) \
 # → all true (unexpected)
 ```
 
-**CR-02 evidence**
+**CR-02 evidence (at review time)**
 
 ```bash
 grep -o -- '--font-sans:[^;}]*' .next/static/chunks/*.css
 # → --font-sans:var(--font-sans)
+```
+
+**CR-02 resolution (2026-12-09)**
+
+```css
+/* app/globals.css — @theme inline */
+--font-sans: var(--font-geist-sans);
+--font-heading: var(--font-geist-sans);
 ```
 
 ### Second pass (Auto) — also run
@@ -1301,3 +1321,11 @@ CR-31 was traced through `withTransientRetry` → model loop → outer catch in
 | Section 3 soft-restart bullet | Intent only; create path does not restart (**CR-31**) |
 | Newly added | CR-31, CR-32 |
 | Still the top correctness fix | **CR-01**, then **CR-03** together with **CR-31** |
+
+### Status update (2026-12-09) — short verdict
+
+| Category | Result |
+|----------|--------|
+| What changed | **CR-02** only — font wiring fixed; Geist applied |
+| Other findings | Unchanged; not re-verified in this update |
+| Next priority | Still **CR-01**, then **CR-03** + **CR-31** |
