@@ -20,7 +20,7 @@ import {
   type ChunkHit,
 } from "@/lib/search";
 
-/** Dev-visible Gemini request dump — never logs API keys / secrets. */
+/** Opt-in Gemini request dump (`DEBUG_GEMINI=1`). Never logs API keys / secrets. */
 function logGeminiPayload(opts: {
   model: string;
   message: string;
@@ -31,6 +31,8 @@ function logGeminiPayload(opts: {
   retrievalMode: "reuse" | "search";
   embedText?: string;
 }) {
+  if (process.env.DEBUG_GEMINI !== "1") return;
+
   const chunks = opts.hits.map((h, i) => ({
     rank: i + 1,
     id: h.id,

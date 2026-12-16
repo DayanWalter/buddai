@@ -60,9 +60,9 @@ export function isShortFollowUp(message: string): boolean {
  * without introducing a clear new subject for fresh search.
  */
 export function isContinuingFollowUp(message: string): boolean {
-  const m = message.trim();
-  if (!m || m.length > 120) return false;
-  const lower = m.toLowerCase().replace(/[?!.,;:]+$/g, "").trim();
+  const trimmedMessage = message.trim();
+  if (!trimmedMessage || trimmedMessage.length > 120) return false;
+  const lower = trimmedMessage.toLowerCase().replace(/[?!.,;:]+$/g, "").trim();
 
   const acknowledgements = new Set([
     "ja",
@@ -79,7 +79,7 @@ export function isContinuingFollowUp(message: string): boolean {
     "nope",
   ]);
   if (acknowledgements.has(lower)) return true;
-  if (/^[\d\s.,€$£¥%+\-\/]+$/.test(m)) return true;
+  if (/^[\d\s.,€$£¥%+\-\/]+$/.test(trimmedMessage)) return true;
 
   const continuingPatterns = [
     /^what do you (think|mean)(,|\s+why|\s+about (that|this|it))?\s*$/i,
@@ -98,11 +98,11 @@ export function isContinuingFollowUp(message: string): boolean {
   ];
   if (continuingPatterns.some((re) => re.test(lower))) return true;
 
-  const words = m.split(/\s+/).filter(Boolean);
-  if (words.length <= 3 && m.length <= 24) return true;
+  const words = trimmedMessage.split(/\s+/).filter(Boolean);
+  if (words.length <= 3 && trimmedMessage.length <= 24) return true;
   // Slightly longer but mostly referential glue — no new topical nouns
-  if (words.length <= 8 && m.length <= 64) {
-    const contentTerms = queryTerms(m).filter(
+  if (words.length <= 8 && trimmedMessage.length <= 64) {
+    const contentTerms = queryTerms(trimmedMessage).filter(
       (t) =>
         !["think", "mean", "explain", "detail", "detailed", "more"].includes(t),
     );
